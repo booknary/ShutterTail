@@ -1,0 +1,193 @@
+"""Compact bird workspace; advanced and cloud controls appear on demand."""
+import tkinter as tk
+from tkinter import ttk
+from ui import BACKGROUND, SURFACE, FIELD, GREEN, INK, MUTED, PALE_GREEN, LINE, FONT, label
+from bird_canvas import BirdCanvas
+
+
+def build_workbench(view):
+    window = view.window
+    toolbar = tk.Frame(window,bg=BACKGROUND,padx=20,pady=10)
+    toolbar.pack(fill="x")
+    if not view.embedded:
+        label(toolbar,"鸟种整理",bold=True,size=15).pack(side="left",padx=(0,16))
+    view.choose_button = ttk.Button(toolbar,text="选择照片…",command=view.on_choose or view.choose_folder)
+    if not view.embedded:
+        view.choose_button.pack(side="left",padx=(0,8))
+        ttk.Entry(toolbar,textvariable=view.folder,width=34).pack(side="left",padx=(0,8))
+    # Kept available in the menu for explicitly refreshing an existing folder.
+    view.import_button = ttk.Button(toolbar,text="重新载入",command=view.import_photos)
+    view.detect_button = ttk.Button(toolbar,text="本地找鸟",style="Secondary.TButton",command=view.detect)
+    view.detect_button.pack(side="left",padx=(0,8))
+    label(toolbar,"当前列表 · 本机处理",muted=True,size=9).pack(side="left")
+    view.focus_button = ttk.Button(toolbar,text="专注看图",command=view.toggle_focus,style="Small.TButton")
+    view.focus_button.pack(side="left",padx=12)
+    ttk.Button(toolbar,text="识别设置…",command=view.settings,style="Small.TButton").pack(side="right")
+    more = ttk.Menubutton(toolbar,text="更多 ▾",style="Small.TButton")
+    menu = tk.Menu(more,tearoff=False)
+    menu.add_command(label="重新载入照片和本地记录",command=view.import_photos)
+    menu.add_command(label="合并当前照片的重叠框",command=view.merge_boxes)
+    menu.add_command(label="导出 CSV / JSON…",command=view.export)
+    more.configure(menu=menu)
+    more.pack(side="right",padx=8)
+    view.undo_button = ttk.Button(toolbar,text="撤销删除",command=view.undo_delete,style="Small.TButton",state="disabled")
+    view.undo_button.pack(side="right")
+    footer = tk.Frame(window,bg=SURFACE,padx=20,pady=10)
+    footer.pack(side="bottom",fill="x",pady=(8,0))
+    view.progress = ttk.Progressbar(footer,mode="indeterminate")
+    actions = tk.Frame(footer,bg=SURFACE)
+    actions.pack(fill="x")
+    view.footer_actions = actions
+    view.next_button = ttk.Button(actions,text="下一步：输出结果 →",command=view.on_next,style="Secondary.TButton")
+    view.upload_button = ttk.Button(actions,text="识别已勾选…",style="Primary.TButton",command=lambda: view.preflight(False))
+    view.upload_button.pack(side="right")
+    view.resume_button = ttk.Button(actions,text="继续查询已有任务",command=view.resume,style="Small.TButton")
+    view.pause_button = ttk.Button(actions,text="暂停新增处理",command=view.pause.set,style="Small.TButton")
+    status = label(actions,textvariable=view.status,muted=True,size=9,justify="left",anchor="w",wraplength=480)
+    status.pack(side="left",fill="x",expand=True,padx=(0,12))
+    status.bind("<Configure>",lambda event: status.configure(wraplength=max(120,event.width)))
+    body = tk.PanedWindow(window,orient="horizontal",bg=BACKGROUND,sashwidth=8,borderwidth=0)
+    body.pack(fill="both",expand=True,padx=14)
+    view.body = body
+    left = tk.Frame(body,bg=SURFACE,padx=10,pady=12,highlightbackground=LINE,highlightcolor=LINE,highlightthickness=1)
+    view.left_panel = left
+    body.add(left,width=302,minsize=280,stretch="never")
+    label(left,"照片",bold=True,size=12).pack(anchor="w")
+    label(left,textvariable=view.counts,muted=True,size=9).pack(anchor="w",pady=(4,10))
+    search = ttk.Entry(left,textvariable=view.search)
+    search.pack(fill="x",pady=(0,6))
+    filters = tk.Frame(left,bg=SURFACE)
+    filters.pack(fill="x",pady=(0,8))
+    box = ttk.Combobox(filters,textvariable=view.filter,state="readonly",width=12,
+                      values=("全部","只看已勾选","检出鸟","未检出鸟","人工已标注","待标注"))
+    box.pack(side="left",fill="x",expand=True)
+    box.bind("<<ComboboxSelected>>",lambda event: view.render())
+    check = ttk.Menubutton(filters,text="勾选 ▾",style="Small.TButton")
+    check.pack(side="right",padx=(5,0))
+    checks = tk.Menu(check,tearoff=False)
+    checks.add_command(label="勾选当前筛选结果",command=view.check_visible)
+    checks.add_command(label="勾选检出鸟的照片",command=view.check_detected)
+    checks.add_command(label="取消全部勾选",command=view.uncheck_all)
+    check.configure(menu=checks)
+    view.batch_tools = tk.Frame(left,bg=PALE_GREEN,padx=6,pady=4)
+    label(view.batch_tools,"已多选 · 在右侧批量添加鸟种",size=9).pack(anchor="w")
+    view.table_frame = tk.Frame(left,bg=SURFACE)
+    view.table_frame.pack(fill="both",expand=True)
+    view.table = ttk.Treeview(view.table_frame,columns=("check","name","state"),displaycolumns=("check","name"),
+                              show="tree headings",selectmode="extended",style="Photos.Treeview")
+    view.table.heading("#0",text="预览")
+    view.table.column("#0",width=74,minwidth=74,stretch=False)
+    for key,title,width in (("check","上传",48),("name","照片 / 鸟种",140),("state","状态",82)):
+        view.table.heading(key,text=title)
+        view.table.column(key,width=width,minwidth=width,stretch=key=="name")
+    view.table.column("check",anchor="center")
+    bar = ttk.Scrollbar(view.table_frame,orient="vertical",command=view.table.yview)
+    def scrolled(first,last):
+        bar.set(first,last)
+        view.schedule_thumbnails()
+    view.table.configure(yscrollcommand=scrolled)
+    bar.pack(side="right",fill="y")
+    view.table.pack(fill="both",expand=True)
+    view.table.bind("<Button-1>",view.toggle_check)
+    view.table.bind("<<TreeviewSelect>>",view.browse)
+    view.table.bind("<Configure>",lambda event: view.schedule_thumbnails())
+    label(left,"勾选上传 · Ctrl / Shift 多选标注",muted=True,size=9,
+          justify="left").pack(anchor="w",pady=(8,0))
+    center = tk.Frame(body,bg=SURFACE)
+    view.center_panel = center
+    body.add(center,width=760,minsize=360,stretch="always")
+    tools = tk.Frame(center,bg=SURFACE,padx=10,pady=8)
+    tools.pack(fill="x")
+    view.mode = tk.StringVar(value="选择 / 移动")
+    for text,mode in (("选择","选择 / 移动"),("＋画框","添加框"),("平移","平移")):
+        ttk.Radiobutton(tools,text=text,variable=view.mode,value=mode,style="Filter.TRadiobutton",
+                        command=lambda: setattr(view.canvas,"mode",view.mode.get())).pack(side="left")
+    ttk.Button(tools,text="适合窗口",command=lambda: view.canvas.fit(),style="Small.TButton").pack(side="right")
+    ttk.Button(tools,text="100%",command=lambda: view.canvas.actual_size(),style="Small.TButton").pack(side="right",padx=(0,4))
+    view.canvas = BirdCanvas(center,view.box_changed,view.select_target,view.delete_box)
+    view.canvas.pack(fill="both",expand=True)
+    caption = tk.Frame(center,bg=SURFACE,padx=8,pady=5)
+    caption.pack(fill="x")
+    ttk.Button(caption,text="‹",width=3,command=lambda: view.navigate_photo(-1),style="Small.TButton").pack(side="left")
+    label(caption,textvariable=view.photo_caption,muted=True,size=9).pack(side="left",padx=8)
+    ttk.Button(caption,text="›",width=3,command=lambda: view.navigate_photo(1),style="Small.TButton").pack(side="right")
+    view.canvas.bind("<Left>",lambda event: view.navigate_photo(-1))
+    view.canvas.bind("<Right>",lambda event: view.navigate_photo(1))
+    view.canvas.bind("<Control-z>",lambda event: view.undo_delete())
+    right_shell = tk.Frame(body,bg=SURFACE,highlightbackground=LINE,highlightcolor=LINE,highlightthickness=1)
+    view.right_panel = right_shell
+    body.add(right_shell,width=280,minsize=250,stretch="never")
+    scroll = tk.Canvas(right_shell,bg=SURFACE,highlightthickness=0)
+    scrollbar = ttk.Scrollbar(right_shell,orient="vertical",command=scroll.yview)
+    scroll.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right",fill="y")
+    scroll.pack(fill="both",expand=True)
+    right = tk.Frame(scroll,bg=SURFACE,padx=12,pady=12)
+    item = scroll.create_window(0,0,window=right,anchor="nw")
+    scroll.bind("<Configure>",lambda event: scroll.itemconfigure(item,width=event.width))
+    right.bind("<Configure>",lambda event: scroll.configure(scrollregion=scroll.bbox("all")))
+    label(right,textvariable=view.context_title,bold=True,size=12,wraplength=225).pack(anchor="w")
+    label(right,"添加鸟种 · 多个名称用逗号分隔",muted=True,size=9).pack(anchor="w",pady=(10,5))
+    view.names = ttk.Combobox(right,textvariable=view.species)
+    view.names.pack(fill="x")
+    view.annotate_button = ttk.Button(right,text="保存鸟种",command=view.annotate_context,style="Secondary.TButton")
+    view.annotate_button.pack(fill="x",pady=(8,0))
+    view.label_chips = tk.Frame(right,bg=SURFACE)
+    view.label_chips.pack(fill="x",pady=(10,4))
+    label(right,textvariable=view.existing_names,muted=True,size=9,wraplength=225,justify="left").pack(anchor="w",pady=(0,9))
+    view.context_sections = tk.Frame(right,bg=SURFACE)
+    view.context_sections.pack(fill="x")
+    view.targets_section = tk.Frame(view.context_sections,bg=SURFACE)
+    label(view.targets_section,"照片中的框",bold=True).pack(anchor="w",pady=(8,5))
+    view.targets = tk.Listbox(view.targets_section,height=5,exportselection=False,bg=FIELD,fg=INK,
+                             selectbackground=PALE_GREEN,selectforeground=GREEN,relief="flat",font=(FONT,9),
+                             highlightbackground=LINE,highlightcolor=GREEN,highlightthickness=1)
+    view.targets.pack(fill="x")
+    view.targets.bind("<<ListboxSelect>>",view.target_list_select)
+    view.targets.bind("<Delete>",lambda event: view.delete_box())
+    ttk.Button(view.targets_section,text="标注整张照片",command=lambda: view.select_target(None),style="Small.TButton").pack(fill="x",pady=(5,0))
+    view.suggestions_section = tk.Frame(view.context_sections,bg=SURFACE)
+    label(view.suggestions_section,"懂鸟建议",bold=True).pack(anchor="w",pady=(14,5))
+    view.candidates = tk.Listbox(view.suggestions_section,height=4,exportselection=False,bg=FIELD,fg=INK,
+                                selectbackground=PALE_GREEN,selectforeground=GREEN,relief="flat",font=(FONT,9),
+                                highlightbackground=LINE,highlightcolor=GREEN,highlightthickness=1)
+    view.candidates.pack(fill="x")
+    context_actions = tk.Frame(right,bg=SURFACE)
+    context_actions.pack(fill="x")
+    view.confirm_button = ttk.Button(context_actions,text="确认选中的鸟种建议",command=view.confirm_candidate)
+    view.crop_button = ttk.Button(context_actions,text="识别这个框 · 1 次…",command=lambda: view.preflight(True))
+    label(right,textvariable=view.location_text,muted=True,size=9,wraplength=225,justify="left").pack(anchor="w",pady=(16,6))
+    label(right,textvariable=view.details,muted=True,size=9,wraplength=225,justify="left").pack(anchor="w",pady=6)
+    def wheel(event):
+        scroll.yview_scroll(-int(event.delta/120),"units")
+        return "break"
+    for widget in [scroll,right,*right.winfo_children()]:
+        widget.bind("<MouseWheel>",wheel)
+    view.update_context()
+
+
+def show_settings(view):
+    if getattr(view,"settings_window",None) and view.settings_window.winfo_exists():
+        view.settings_window.lift()
+        return
+    dialog = tk.Toplevel(view.window)
+    view.settings_window = dialog
+    dialog.title("懂鸟识别设置")
+    dialog.configure(bg=SURFACE,padx=24,pady=22)
+    dialog.resizable(False,False)
+    dialog.transient(view.window.winfo_toplevel())
+    label(dialog,"懂鸟识别设置",size=16,bold=True).pack(anchor="w")
+    label(dialog,"本地找鸟、手动标注和导出均无需密钥。",muted=True,size=9).pack(anchor="w",pady=(8,16))
+    label(dialog,"API key").pack(anchor="w")
+    ttk.Entry(dialog,textvariable=view.key,show="●",width=40).pack(fill="x",pady=(6,12))
+    label(dialog,"密钥只保留在当前进程内存，退出应用时清空。",muted=True,size=9).pack(anchor="w")
+    row = tk.Frame(dialog,bg=SURFACE)
+    row.pack(fill="x",pady=16)
+    ttk.Button(row,text="查询免费额度",command=view.query_quota).pack(side="left")
+    label(row,textvariable=view.quota_text,muted=True,size=9).pack(side="left",padx=10)
+    row = tk.Frame(dialog,bg=SURFACE)
+    row.pack(fill="x")
+    label(row,"每批最多新增提交").pack(side="left",padx=(0,12))
+    ttk.Combobox(row,textvariable=view.budget,values=tuple(str(i) for i in range(1,11)),state="readonly",width=4).pack(side="left")
+    label(dialog,"整图或每张裁剪各计一次；提交前会列出缓存和新增次数。",muted=True,size=9).pack(anchor="w",pady=15)
+    ttk.Button(dialog,text="完成",style="Primary.TButton",command=dialog.destroy).pack(anchor="e")

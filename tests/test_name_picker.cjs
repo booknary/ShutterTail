@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict');
+const {birdNameOptions,NameChoices}=require('../web_ui/name_picker.js');
+const groups=[{labels:['白鹭'],targets:[{manual:['翠鸟'],suggestions:[{candidates:[{name:'白鹭 | Little Egret'},{name:'大白鹭 | Great Egret'},{name:'Little Grebe'}]}]}]}];
+const choices=birdNameOptions(groups,['苍鹭','白鹭']);
+assert.equal(choices.length,5);
+assert.equal(choices.find(o=>o.name==='白鹭').note,'已有标注');
+assert.equal(choices.find(o=>o.name==='大白鹭').note,'AI 建议 · 未确认');
+assert.equal(birdNameOptions(groups,[],false).length,2);
+assert.deepEqual(NameChoices.filter(choices,'白').map(o=>o.name).sort(),['大白鹭','白鹭']);
+assert.equal(NameChoices.filter(choices,'little')[0].name,'Little Grebe');
+assert.equal(NameChoices.filter(choices,'苍鹭，翠',true)[0].name,'翠鸟');
+assert.equal(NameChoices.append('白鹭，翠','翠鸟'),'白鹭，翠鸟');
+assert.equal(NameChoices.append('白鹭，','白鹭'),'白鹭');
+assert.equal(NameChoices.append('','翠鸟'),'翠鸟');
+assert.deepEqual(birdNameOptions(),[]);
+assert.equal(groups[0].targets[0].manual.length,1,'Suggestions must not create manual labels');
+console.log('PASS: confirmed names, distinct AI suggestions, filtering, multiple-name entry and no implicit annotation');

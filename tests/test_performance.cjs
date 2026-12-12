@@ -1,0 +1,34 @@
+const assert=require('node:assert/strict');
+const Queue=require('../web_ui/image_queue.js');
+const merge=require('../web_ui/state_sync.js');
+async function main(){
+  const initial={revision:1,groups:[{id:'a',name:'first'},{id:'b'}],job:{busy:false}};
+  assert.equal(merge(initial,{revision:1,unchanged:true}),initial);
+  const changed=merge(initial,{delta:true,base:1,revision:2,group_changes:[{id:'a',name:'changed'}],group_order:['a','b']});
+  assert.equal(changed.groups[0].name,'changed');assert.equal(changed.groups[1],initial.groups[1]);
+  assert.throws(()=>merge(initial,{delta:true,base:3,revision:4}));
+  const release=[],calls=[];
+  const queue=new Queue((id,kind)=>{calls.push(id);return new Promise(resolve=>release.push(()=>resolve({url:id,transport:'local'})));});
+  const first=queue.request('a'),duplicate=queue.request('a'),second=queue.request('b');
+  let wanted=true;
+  const cancelled=queue.request('old','view',()=>wanted);wanted=false;
+  release.shift()();await first;await duplicate;await new Promise(r=>setImmediate(r));
+  assert.equal(await cancelled,null);assert.deepEqual(calls,['a','b']);
+  release.shift()();await second;await new Promise(r=>setImmediate(r));
+  assert.equal(queue.cache.size,0);
+  const fresh=queue.request('a');release.shift()();await fresh;
+  assert.deepEqual(calls,['a','b','a']);
+  const fallback=new Queue(async(id,kind)=>({url:id,transport:'data'}));
+  await fallback.request('one','full');await new Promise(r=>setImmediate(r));
+  await fallback.request('two','full');assert.equal(fallback.cache.size,1);
+  const stale=queue.request('gone');queue.clear();release.shift()();assert.equal(await stale,null);
+  await new Promise(r=>setImmediate(r));
+  const active=queue.request('before-clear');let drained=false;
+  const drain=queue.suspend().then(()=>{drained=true;});
+  assert.equal(await queue.request('during-clear'),null);assert.equal(drained,false);
+  release.shift()();assert.equal(await active,null);await drain;
+  assert.equal(queue.workers,0);assert.equal(drained,true);
+  queue.resume();const resumed=queue.request('after-clear');release.shift()();assert.equal((await resumed).url,'after-clear');
+  console.log('PASS: incremental state, stale request cancellation, deduplication, local URL validation and full image eviction');
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
