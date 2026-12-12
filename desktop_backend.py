@@ -21,7 +21,7 @@ from bird_images import discover, load_image, validate_sources, full_preview
 from bird_store import BirdStore
 from bird_workflow import RecognitionRunner, plan_images, summary
 from matching_options import CITY_TIMEZONES, SPEED_PRESETS
-from metadata import ExifTool
+from metadata import ExifTool, RAW_SUFFIXES, WRITE_SCOPES
 from map_tiles import TileCache
 from photo_map import bird_category, matching_provenance, track_geometry
 from photo_libraries import PhotoLibraries
@@ -63,7 +63,7 @@ class DesktopBackend(LibraryWorkflows):
         self.map_tracks = []
         self._tiles = TileCache()
         self.config = dict(gpx=[], output="", timezone="Asia/Shanghai", offset=0, speed=5, delta=60,
-                           stationary_m=20, mixed_travel=False)
+                           stationary_m=20, mixed_travel=False, write_scope="jpeg")
         self.job = dict(busy=False, kind="", message="准备就绪", error="", result=None)
         self.logs = []
         self._key = ""
@@ -144,6 +144,10 @@ class DesktopBackend(LibraryWorkflows):
                 with self.lock:
                     self.job["result"] = result
                     self.job["message"] = "已暂停，未提交项目可稍后继续" if self.pause.is_set() else "处理完成"
+                    if kind == "导入照片" and result.get("unreadable"):
+                        self.job["message"] = f"导入结束 · {result['unreadable']} 个 RAW 无法读取，请检查文件"
+                    if kind == "原档写入定位":
+                        self.job["message"] = "已写入 {written} · 跳过 {skipped} · 失败 {failed}".format(**result)
                     self.diagnostic(kind + " · " + self.job["message"])
                     if kind in {"懂鸟识别", "继续查询已提交任务"} and self.recognition:
                         self.recognition.update(phase="paused" if self.pause.is_set() else "finished", result=result)
@@ -248,7 +252,7 @@ class DesktopBackend(LibraryWorkflows):
                             self.store.close()
                         self.folder, self.groups, self.store = str(folder), groups, store
                         self._open_history()
-                        self.config.update(gpx=paths, output=str(folder))
+                        self.config.update(gpx=paths, output=str(folder), write_scope="jpeg")
                         self.track_view = view
                         if relink_from:
                             self.libraries.relink(relink_from, str(folder))
@@ -270,7 +274,8 @@ class DesktopBackend(LibraryWorkflows):
                     if store is not None and self.store is not store:
                         store.close()
                     raise
-                return dict(groups=len(groups), files=sum(len(g["files"]) for g in groups), scan=self.scan_cache.last_stats)
+                return dict(groups=len(groups), files=sum(len(g["files"]) for g in groups),
+                            unreadable=sum(g["detection"] == "无法读取" for g in groups), scan=self.scan_cache.last_stats)
 
             self._start("导入照片", load)
 
@@ -463,6 +468,8 @@ class DesktopBackend(LibraryWorkflows):
             if unknown:
                 raise ValueError("未知的匹配设置")
             config = {**self.config, **values}
+            if config["write_scope"] not in WRITE_SCOPES:
+                raise ValueError("请选择有效的 GPS 写入范围")
             if not 0 <= float(config["stationary_m"]) < float("inf"):
                 raise ValueError("停留距离必须为非负有限数值，0 表示关闭")
             if config["timezone"] not in CITY_TIMEZONES.values():
@@ -530,7 +537,8 @@ class DesktopBackend(LibraryWorkflows):
             c = self.config
             settings = Settings(Path(self.folder), tuple(Path(p) for p in c["gpx"]), Path(c["output"]),
                                 c["timezone"], float(c["offset"]), float(c["speed"]), float(c["delta"]), in_place=True,
-                                stationary_m=float(c["stationary_m"]), mixed_travel=c["mixed_travel"])
+                                stationary_m=float(c["stationary_m"]), mixed_travel=c["mixed_travel"],
+                                write_scope=c["write_scope"])
             self.preview = None
 
             def work():
@@ -556,11 +564,16 @@ class DesktopBackend(LibraryWorkflows):
                     point = entry.position
                     review = []
                     if point:
+                        if point.altitude is None:
+                            review.append("轨迹点缺少海拔，仅写入经纬度和时间")
+                            entry_status = entry.status + " · 无海拔"
+                        else:
+                            entry_status = entry.status
                         if point.delta_seconds > 30:
                             review.append("最近轨迹点相差超过 30 秒")
                         from match_review import review_boundary
                         review.extend(review_boundary(preview.track, point))
-                    elif "GPS" not in entry.status:
+                    elif "GPS" not in entry.status and not entry.status.startswith("未选择写入"):
                         review.append(entry.status)
                     local = lambda dt: dt.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] if dt else "—"
                     rows.append(dict(index=i, name=str(entry.relative), group=group_ids.get(str(entry.source)),
@@ -568,7 +581,7 @@ class DesktopBackend(LibraryWorkflows):
                                      delta=point.delta_seconds if point else None,
                                      latitude=point.latitude if point else None, longitude=point.longitude if point else None,
                                      altitude=point.altitude if point else None, source=point.source if point else "",
-                                     status=entry.status, midpoint=point.midpoint if point else False, review=review))
+                                     status=entry_status if point else entry.status, midpoint=point.midpoint if point else False, review=review))
                 tracks = self._track_details(preview.track, zone)
                 with self.lock:
                     self.store.save_match_rows(rows)
@@ -579,12 +592,14 @@ class DesktopBackend(LibraryWorkflows):
 
             self._start("轨迹匹配", work)
 
-    def write_gps(self):
+    def write_gps(self, confirmed_scope="jpeg"):
         with self.lock:
             self._idle()
             if self.preview is None:
                 raise ValueError("请先预览当前设置的匹配结果")
             preview = self.preview
+            if confirmed_scope != preview.settings.write_scope or confirmed_scope != self.config["write_scope"]:
+                raise ValueError("写入范围尚未确认，请重新预览")
             self.open_birds()
             self.gps_history.begin()
             self.history.backup("定位写入前")
@@ -625,6 +640,7 @@ class DesktopBackend(LibraryWorkflows):
                     self._invalidate_plans()
                 return dict(written=written, skipped=skipped, failed=failed, output=self.folder, in_place=True)
 
+            self.preview = None
             self._start("原档写入定位", work)
 
     def export_photo_group(self, folder, identity):
@@ -745,7 +761,7 @@ class DesktopBackend(LibraryWorkflows):
             self._invalidate_plans()
             self._touch()
 
-    def detect(self, identities=None):
+    def detect(self, identities=None, *, download=False):
         with self.lock:
             self._idle()
             store = self._require_store()
@@ -756,6 +772,11 @@ class DesktopBackend(LibraryWorkflows):
 
             def work():
                 from local_detection import detection_key, model_identity
+                if download:
+                    from detector_model import download_model
+                    self._message("正在从 YOLOX 官方下载模型并校验…")
+                    if not download_model(self.pause.is_set):
+                        return dict(scanned=0, reused=0)
                 model = model_identity()
                 detector = raw_tool = None
                 done = reused = 0
@@ -773,7 +794,7 @@ class DesktopBackend(LibraryWorkflows):
                             if detector is None:
                                 from bird_detection import BirdDetector
                                 detector = BirdDetector()
-                            if raw_tool is None and Path(group["source"]).suffix.lower() == ".arw":
+                            if raw_tool is None and Path(group["source"]).suffix.lower() in RAW_SUFFIXES:
                                 raw_tool = stack.enter_context(ExifTool().batch())
                             with load_image(group, raw_tool) as picture:
                                 found = detector.detect(picture)

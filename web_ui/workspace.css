@@ -114,7 +114,9 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outlin
 .settings-panel{padding:16px}
 .settings-panel .panel-title{margin-bottom:15px}
 .field .help-label,.field-label.help-label{justify-content:flex-start;gap:8px}
-.field .write-mode{display:flex;align-items:center;gap:8px;font-size:13px}
+.scope-field small{display:block;margin-top:6px;line-height:1.55;color:var(--ink)}
+.scope-field label span{color:var(--muted)}
+#reviewActionText{white-space:pre-line;line-height:1.65}
 .preview-action{display:flex;align-items:center;gap:8px}
 .preview-action>.primary{flex:1}
 .dialog-heading .eyebrow{display:none}

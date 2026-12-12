@@ -11,7 +11,7 @@ from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from metadata import ExifTool
+from metadata import ExifTool, PHOTO_SUFFIXES
 from matching_options import CITY_TIMEZONES, DEFAULT_CITY, DEFAULT_SPEED_MODE, SPEED_PRESETS, timezone_label
 from photo_workflow import Preview, Settings, create_preview, parse_timezone, process_preview
 from ui import WorkspaceUI, configure_theme
@@ -27,7 +27,7 @@ def suggested_paths() -> tuple[str, list[Path], str]:
         photo_folders = [folder for folder in root.iterdir() if folder.is_dir()
                          and "_geotagged_" not in folder.name.lower()
                          and not folder.name.lower().startswith("verification_")
-                         and any(p.suffix.lower() in {".jpg", ".jpeg", ".arw"}
+                         and any(p.suffix.lower() in PHOTO_SUFFIXES
                                  for p in folder.iterdir() if p.is_file())]
         if gpx_files and photo_folders:
             photos = photo_folders[0]
@@ -409,7 +409,8 @@ class ShutterTrailApp:
         position = entry.position
         zone = parse_timezone(self.preview.settings.default_timezone)
         time = position.time.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-        self.ui.detail_var.set(f"{entry.relative}  ·  海拔 {position.altitude:.2f} m\n"
+        elevation = f"{position.altitude:.2f} m" if position.altitude is not None else "无记录"
+        self.ui.detail_var.set(f"{entry.relative}  ·  海拔 {elevation}\n"
                                f"轨迹点时间 {time}  ·  {'等距两点的中点' if position.midpoint else '最近正常轨迹点'}\n"
                                f"相差 {position.delta_seconds:.3f} 秒 · {position.latitude:.6f}, {position.longitude:.6f}\n"
                                f"来源：{Path(position.source).name}")

@@ -1,6 +1,6 @@
 """YOLOX-S CPU inference, following the official ONNX example."""
 from pathlib import Path
-import sys
+from detector_model import model_path
 from runtime_dependencies import enable_project_dependencies
 enable_project_dependencies()
 import numpy as np
@@ -22,8 +22,7 @@ class BirdDetector:
         enable_project_dependencies()
         import onnxruntime as ort
         ort.disable_telemetry_events()
-        root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-        model = model or root / "models" / "yolox_s.onnx"
+        model = model or model_path()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         self.session = ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])

@@ -9,7 +9,7 @@ root = Path(SPECPATH)
 mode = os.environ.get('SHUTTERTRAIL_BUILD_MODE', 'both')
 assert mode in {'both', 'portable', 'onefile'}
 datas = [(str(root / path), target) for path, target in (
-    ('assets/shuttertrail-glass.ico', 'assets'), ('web_ui', 'web_ui'), ('models/yolox_s.onnx', 'models'),
+    ('assets/shuttertrail-glass.ico', 'assets'), ('web_ui', 'web_ui'),
     ('licenses', 'licenses'), ('vendor/exiftool/exiftool_files', 'exiftool/exiftool_files'))]
 datas.append((str(root / 'lightroom'), 'lightroom'))
 binaries = [(str(root / 'vendor/exiftool/ExifTool.exe'), 'exiftool')]

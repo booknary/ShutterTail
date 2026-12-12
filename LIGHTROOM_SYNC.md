@@ -14,7 +14,7 @@
 
 ## 文件关系与空间
 
-- 原始 JPG／ARW 不被插件修改。JPEG 写入原片目录下的 `.shuttertail-lightroom`，不重新加入 Lightroom 目录。
+- 原始 JPEG／RAW 不被插件修改。JPEG 写入原片目录下的 `.shuttertail-lightroom`，不重新加入 Lightroom 目录。
 - 用 Lightroom 的照片标识与原片完整路径关联，不按相似文件名猜测。不同 Lightroom 照片标识分别保留版本。
 - 同一编辑版再次同步时，羽迹会跟随最新清单中的 JPEG 路径。即使画面内容相同，插件清理旧 JPEG 后也能打开最新文件，版本数保持一个。
 - 同一标识保留当前和上一份渲染 JPEG；新渲染及清单成功完成后才清理更旧的本插件 JPEG。中途失败不覆盖已发布的清单。

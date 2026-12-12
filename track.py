@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from math import asin, cos, radians, sin, sqrt
+from math import isfinite, asin, cos, radians, sin, sqrt
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -30,7 +30,7 @@ class Position:
     time: datetime
     latitude: float
     longitude: float
-    altitude: float
+    altitude: float | None
     delta_seconds: float
     midpoint: bool = False
     source: str = ""
@@ -83,7 +83,7 @@ def _local_name(tag: str) -> str:
 def _child_text(node: ET.Element, name: str) -> str | None:
     for child in node:
         if _local_name(child.tag) == name:
-            return child.text
+            return (child.text or "").strip() or None
     return None
 
 
@@ -164,12 +164,14 @@ def _track_points(root: ET.Element) -> tuple[list[TrackPoint], TrackSummary]:
                     altitude = float(raw_altitude) if raw_altitude else None
                 except (KeyError, ValueError) as exc:
                     raise ValueError(f"轨迹点坐标或海拔无效：{raw_time}") from exc
+                if altitude is not None and not isfinite(altitude):
+                    raise ValueError(f"轨迹点海拔无效：{raw_time}")
                 if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
                     raise ValueError(f"轨迹点坐标超出范围：{raw_time}")
                 points.append(TrackPoint(time, latitude, longitude, altitude, segment_number, sequence))
             segment_number += 1
     if not points:
-        raise ValueError("GPX 没有带有效时间的 <trkpt> 轨迹点")
+        raise ValueError("GPX 没有带有效时间的 <trkpt> 轨迹点。请导出实走轨迹并保留逐点时间，不能只导出路线或标记点")
 
     # Repeated identical fixes are harmless. Different positions with the same
     # timestamp are ambiguous and are excluded from matching.
@@ -180,8 +182,9 @@ def _track_points(root: ET.Element) -> tuple[list[TrackPoint], TrackSummary]:
     duplicate_count = ambiguous_count = 0
     for group in by_time.values():
         first = group[0]
-        if all((p.latitude, p.longitude, p.altitude) == (first.latitude, first.longitude, first.altitude) for p in group):
-            unique.append(first)
+        if all((p.latitude, p.longitude) == (first.latitude, first.longitude) for p in group):
+            elevations = {p.altitude for p in group if p.altitude is not None}
+            unique.append(replace(first, altitude=elevations.pop() if len(elevations) == 1 else None))
             duplicate_count += len(group) - 1
         else:
             ambiguous_count += len(group)
@@ -276,10 +279,15 @@ def _stationary_pair(track, index, capture, radius):
     return nearest, distance
 
 
+def _longitude_midpoint(a, b):
+    midpoint = (a + b) / 2
+    if abs(a - b) > 180:
+        midpoint += -180 if midpoint > 0 else 180
+    return midpoint
+
+
 def _stopped_result(pair, capture, source=""):
     point, distance = pair
-    if point.altitude is None:
-        return None, "匹配轨迹点缺少海拔"
     return Position(point.time, point.latitude, point.longitude, point.altitude,
                     abs((point.time-capture).total_seconds()), source=source,
                     stationary_distance_m=distance), f"停留匹配 · 两端相距 {distance:.1f} 米"
@@ -305,16 +313,14 @@ def nearest_position(track: CleanTrack, capture_utc: datetime, max_delta_seconds
             return _stopped_result(pair, capture_utc)
         return None, f"最近轨迹点相差 {minimum:.1f} 秒，超过上限"
     winners = [p for p in candidates if abs((p.time - capture_utc).total_seconds()) == minimum]
-    if any(p.altitude is None for p in winners):
-        return None, "匹配轨迹点缺少海拔"
     if len(winners) == 2:
         a, b = winners
         if a.segment != b.segment:
             return None, "等距轨迹点属于不同轨迹段"
         return Position(a.time + (b.time - a.time) / 2,
                         (a.latitude + b.latitude) / 2,
-                        (a.longitude + b.longitude) / 2,
-                        (a.altitude + b.altitude) / 2,
+                        _longitude_midpoint(a.longitude, b.longitude),
+                        None if None in (a.altitude, b.altitude) else (a.altitude + b.altitude) / 2,
                         minimum, True), "两点中点"
     point = winners[0]
     return Position(point.time, point.latitude, point.longitude,
@@ -398,7 +404,7 @@ def nearest_from_tracks(collection: TrackCollection, capture_utc: datetime,
                 path, pair = min(stops, key=lambda entry: abs(entry[1][0].time-capture_utc))
                 point = pair[0]
                 if any(distance_m(point, other) > stationary_m or (point.time == other.time and
-                       (point.latitude, point.longitude, point.altitude) != (other.latitude, other.longitude, other.altitude))
+                       (point.latitude, point.longitude) != (other.latitude, other.longitude))
                        for _, (other, _) in stops):
                     return None, "重叠轨迹的停留位置不一致，请核对"
                 return _stopped_result(pair, capture_utc, str(path))
@@ -409,13 +415,18 @@ def nearest_from_tracks(collection: TrackCollection, capture_utc: datetime,
     # Identical fixes in overlapping exports describe the same observation.
     unique: dict[tuple, tuple[Path, TrackPoint]] = {}
     for path, point in winners:
-        key = (point.time, point.latitude, point.longitude, point.altitude)
-        unique.setdefault(key, (path, point))
-    winners = list(unique.values())
+        key = (point.time, point.latitude, point.longitude)
+        unique.setdefault(key, []).append((path, point))
+    winners = []
+    for fixes in unique.values():
+        heights = {point.altitude for _, point in fixes if point.altitude is not None}
+        if len(heights) == 1:
+            winners.append(next(f for f in fixes if f[1].altitude is not None))
+        else:
+            path, point = fixes[0]
+            winners.append((path, replace(point, altitude=None)))
     if len({point.time for _, point in winners}) < len(winners):
         return None, "重叠轨迹在同一时间记录了不同坐标，请检查轨迹"
-    if any(point.altitude is None for _, point in winners):
-        return None, "匹配轨迹点缺少海拔"
     if len(winners) == 2:
         connected = None
         for source in collection.sources:
@@ -428,8 +439,8 @@ def nearest_from_tracks(collection: TrackCollection, capture_utc: datetime,
         path_a, (a, b) = connected
         return Position(a.time + (b.time - a.time) / 2,
                         (a.latitude + b.latitude) / 2,
-                        (a.longitude + b.longitude) / 2,
-                        (a.altitude + b.altitude) / 2,
+                        _longitude_midpoint(a.longitude, b.longitude),
+                        None if None in (a.altitude, b.altitude) else (a.altitude + b.altitude) / 2,
                         minimum, True, str(path_a)), "两点中点"
     path, point = winners[0]
     return Position(point.time, point.latitude, point.longitude,

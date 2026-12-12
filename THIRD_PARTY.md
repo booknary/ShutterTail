@@ -5,7 +5,7 @@
 | Component | Purpose and notices |
 | --- | --- |
 | [ExifTool](https://exiftool.org/) 13.59 | Read and write photo metadata. See `exiftool/exiftool_files/LICENSE` and `Licenses_Strawberry_Perl.zip` in the bundled runtime. |
-| [YOLOX-S](models/README.md) | COCO object detection on CPU. [License](licenses/YOLOX-LICENSE.txt). |
+| [YOLOX-S](models/README.md) | CPU detection. [Repository license](licenses/YOLOX-LICENSE.txt). Pretrained weights are excluded from source and release packages. Optional direct download from upstream after confirmation. |
 | ONNX Runtime | [License](licenses/ONNXRuntime-LICENSE.txt) and [notices](licenses/ONNXRuntime-ThirdPartyNotices.txt). |
 | Python, NumPy and OpenBLAS | [Python](licenses/Python-LICENSE.txt), [NumPy/OpenBLAS](licenses/NumPy-1.26.4-OpenBLAS.txt). |
 | pywebview, WebView2 SDK, Python.NET and dependencies | [Desktop notices](licenses/desktop). Distribution metadata in the portable runtime contains further package-specific notices. |

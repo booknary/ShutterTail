@@ -11,7 +11,7 @@ from threading import RLock
 from uuid import uuid4
 from bird_images import box_area, iou, overlapping_boxes, valid_box
 from bird_labels import target_sources
-from metadata import ExifTool, image_identity
+from metadata import ExifTool, image_identity, JPEG_SUFFIXES, RAW_SUFFIXES
 
 RECORD_FILENAME = "ShutterTrail.birds.sqlite3"
 SCHEMA_VERSION = 1
@@ -186,6 +186,17 @@ class BirdStore:
                 if not saved:
                     key = (group["capture"], tuple(sorted(_relative_signatures(group))))
                     matches = [old for old in by_path.get(key, []) if _same_picture_group(old, group, tool)]
+                    # An upgrade may discover a RAW companion for a JPEG
+                    # that was already labelled. Preserve only an exact,
+                    # unique match for the unchanged primary image.
+                    source = Path(group["source"])
+                    if (not matches and source.suffix.lower() in JPEG_SUFFIXES and len(group["files"]) > 1
+                            and all(Path(p) == source or Path(p).suffix.lower() in RAW_SUFFIXES
+                                    for p in group["files"])):
+                        primary = group["name"].replace("\\", "/").casefold()
+                        signature = _relative_signatures(group)[primary][1:]
+                        matches = [old for old in by_path.get((group["capture"], (primary,)), [])
+                                   if _relative_signatures(old)[primary][1:] == signature]
                     saved = matches[0] if len(matches) == 1 else None
                 if saved:
                     group["id"] = saved["id"]
@@ -246,7 +257,8 @@ class BirdStore:
                 if not group or not group.get("active"):
                     raise ValueError(f"照片库记录已变化，请重新导入：{row['name']}")
                 name = Path(row["name"]).name
-                if name in group.get("gps_matches", {}) and "已有 GPS" in row["status"]:
+                if name in group.get("gps_matches", {}) and any(
+                        reason in row["status"] for reason in ("已有 GPS", "未选择写入")):
                     continue  # Preserve the successful match when a later pass skips existing GPS.
                 group.setdefault("match_rows", {})[name] = _match_values(row)
                 changed[identity] = group

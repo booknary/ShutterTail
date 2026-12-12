@@ -2,11 +2,13 @@
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 from uuid import uuid4
 
-from metadata import _file_hash, _other_metadata, _replace_original, image_identity
+from metadata import (_file_hash, _other_metadata, _replace_original, image_identity,
+                      gps_fields, has_existing_gps, preserve_preview_args, verify_raw_preview)
 
 
 class GpsHistory:
@@ -21,11 +23,11 @@ class GpsHistory:
         return self.batch
 
     def prepare(self, source, before):
-        if any(k.startswith("GPS:") for k in before):
+        if has_existing_gps(before):
             raise ValueError("已有定位不能加入撤销记录")
         key = self.batch + ":" + source.relative_to(self.store.path.parent).as_posix()
         data = dict(batch=self.batch, time=self.time, name=source.relative_to(self.store.path.parent).as_posix(),
-                    image=image_identity(before), status="prepared")
+                    image=image_identity(before), original_gps=gps_fields(before), status="prepared")
         with self.store.lock, self.store.db:
             self.store.db.execute("INSERT INTO gps_undo VALUES (?,?)", (key, json.dumps(data)))
 
@@ -94,11 +96,26 @@ def remove_added_gps(tool, source, record):
         if image_identity(before) != record["image"]:
             raise ValueError("照片画面已变化，停止撤销")
         shutil.copy2(source, temporary)
-        tool._run(["-P", "-overwrite_original", "-GPS:all="], [temporary])
+        original_gps = record.get("original_gps", {})
+        # Keep camera-supplied empty fields. No tag names from the database
+        # are passed as ExifTool arguments.
+        delete = ["-GPS:all="]
+        if original_gps:
+            delete = ["-GPS:" + tag + "=" for tag in (
+                "GPSLatitude", "GPSLatitudeRef", "GPSLongitude", "GPSLongitudeRef",
+                "GPSAltitude", "GPSDateStamp", "GPSTimeStamp")]
+            version = original_gps.get("GPS:GPSVersionID")
+            if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,3}( [0-9]{1,3}){3}", version):
+                raise ValueError("原 GPS 版本字段无法确认，停止撤销")
+            delete.append("-GPS:GPSVersionID#=" + version)
+            delete.append("-GPS:GPSAltitudeRef#=0" if "GPS:GPSAltitudeRef" in original_gps
+                          else "-GPS:GPSAltitudeRef=")
+        tool._run(["-P", "-overwrite_original", *preserve_preview_args(source), *delete], [temporary])
         after = tool.read([temporary], detailed=True)[temporary]
         if image_identity(before) != image_identity(after) or _other_metadata(before) != _other_metadata(after):
             raise ValueError("撤销校验失败，原照片未替换")
-        if any(k.startswith("GPS:") for k in after):
+        verify_raw_preview(tool, source, temporary)
+        if gps_fields(after) != original_gps:
             raise ValueError("定位字段未完全清除，原照片未替换")
         os.utime(temporary, ns=(original.st_atime_ns, original.st_mtime_ns))
         with temporary.open("r+b") as stream:

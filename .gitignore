@@ -12,6 +12,11 @@ __pycache__/
 *.jpeg
 *.arw
 *.ARW
+*.[nN][eE][fF]
+*.[nN][rR][wW]
+*.[cC][rR][23]
+*.[rR][wW]2
+*.[oO][rR][fF]
 *.gpx
 !docs/Lake-Walk.gpx
 /build/

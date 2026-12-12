@@ -189,7 +189,7 @@ class WorkspaceUI:
         if not embedded:
             self._path_row(files, "照片文件夹", variables["photos"], commands["photos"])
         self._path_row(files, "输出文件夹", variables["output"], commands["output"])
-        label(files, "支持 JPG / JPEG / ARW，包含子文件夹", muted=True, size=9).pack(anchor="w", pady=(4, 0))
+        label(files, "此旧版仅输出 JPEG 副本，包含子文件夹", muted=True, size=9).pack(anchor="w", pady=(4, 0))
 
         tracks = self._section(sidebar, "02", "定位轨迹")
         track_actions = tk.Frame(tracks, bg=SURFACE)

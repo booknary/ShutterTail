@@ -7,14 +7,10 @@ $conda = (Get-Command conda.exe -ErrorAction Stop).Source
 $cpu = Join-Path $root 'vendor\python_deps'
 $web = Join-Path $root 'vendor\webview_deps'
 $numpy = Join-Path $root 'vendor\numpy_runtime'
-$model = Join-Path $root 'models\yolox_s.onnx'
 $exiftool = Join-Path $root 'vendor\exiftool\ExifTool.exe'
 $exiftoolFiles = Join-Path $root 'vendor\exiftool\exiftool_files'
-foreach ($path in @($conda, $model, $exiftool, $exiftoolFiles, "$cpu\onnxruntime", "$numpy\numpy", "$web\webview", "$web\pythonnet", "$root\web_ui\app.js")) {
+foreach ($path in @($conda, $exiftool, $exiftoolFiles, "$cpu\onnxruntime", "$numpy\numpy", "$web\webview", "$web\pythonnet", "$root\web_ui\app.js")) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing build input: $path" }
-}
-if ((Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063') {
-    throw 'YOLOX-S model hash mismatch.'
 }
 $oldPythonPath = $env:PYTHONPATH
 $oldBuildMode = $env:SHUTTERTRAIL_BUILD_MODE

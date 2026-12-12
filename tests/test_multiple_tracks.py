@@ -154,7 +154,7 @@ class MultipleTrackTests(unittest.TestCase):
                         '2026:09:13 08:00:00' if path.stem == 'day1' else '2026:09:14 08:00:00'}
                         for path in paths}
 
-        settings = Settings(photos, (second, first, second), self.root / 'output')
+        settings = Settings(photos, (second, first, second), self.root / 'output', write_scope='both')
         preview = create_preview(settings, MetadataReader())
         self.assertEqual(len(preview.gpx_snapshots), 2)
         self.assertEqual([Path(entry.position.source) for entry in preview.entries], [first, second])

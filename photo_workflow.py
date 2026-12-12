@@ -16,11 +16,11 @@ from zoneinfo import ZoneInfo
 import tzdata
 
 from matching_options import CITY_TIMEZONES
-from metadata import ExifTool, copy_with_gps, write_gps_in_place
+from metadata import (ExifTool, PHOTO_SUFFIXES, RAW_SUFFIXES, WRITE_SCOPES, copy_with_gps,
+                      has_existing_gps, write_gps_in_place)
 from track import Position, TrackCollection, nearest_from_tracks, read_gpx_files
 
 
-PHOTO_SUFFIXES = {".jpg", ".jpeg", ".arw"}
 OFFSET_PATTERN = re.compile(r"^([+-])(\d{2}):(\d{2})$")
 COMPOSITE_PATTERN = re.compile(
     r"^(\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2})(?:\.(\d+))?([+-]\d{2}:\d{2})?$"
@@ -39,6 +39,7 @@ class Settings:
     in_place: bool = False
     stationary_m: float = 0
     mixed_travel: bool = False
+    write_scope: str = "jpeg"
 
     @property
     def gpx_files(self) -> tuple[Path, ...]:
@@ -55,6 +56,7 @@ class PhotoMatch:
     status: str
     size: int
     mtime_ns: int
+    file_id: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,8 @@ def parse_capture_time(row: dict, fallback_timezone: str, camera_ahead_seconds: 
     except ValueError as exc:
         raise ValueError(f"无效的拍摄时间：{original}") from exc
     offset = row.get("ExifIFD:OffsetTimeOriginal") or fallback_timezone
+    if str(offset).strip() in {"", ":"}:
+        offset = fallback_timezone
     fractional = ""
     composite = row.get("Composite:SubSecDateTimeOriginal")
     if composite:
@@ -133,6 +137,8 @@ def parse_capture_time(row: dict, fallback_timezone: str, camera_ahead_seconds: 
 
 
 def validate_settings(settings: Settings) -> None:
+    if settings.write_scope not in WRITE_SCOPES:
+        raise ValueError("请选择有效的 GPS 写入范围")
     if not settings.photos.is_dir():
         raise ValueError(f"照片文件夹不存在：{settings.photos}")
     if not settings.gpx_files:
@@ -166,7 +172,7 @@ def create_preview(settings: Settings, tool: ExifTool,
                     and ".shuttertail-lightroom" not in path.parts
                     and path.suffix.lower() in PHOTO_SUFFIXES), key=lambda p: str(p).casefold())
     if not files:
-        raise ValueError("照片文件夹内没有 JPG、JPEG 或 ARW 文件")
+        raise ValueError("照片文件夹内没有支持的 JPEG 或 RAW 文件")
     if progress:
         progress(f"读取 {len(settings.gpx_files)} 条 GPX 和 {len(files)} 张照片的拍摄时间…")
     track = read_gpx_files(settings.gpx_files, settings.speed_limit_mps, settings.mixed_travel)
@@ -187,7 +193,12 @@ def create_preview(settings: Settings, tool: ExifTool,
         row = metadata[file.resolve()]
         capture: datetime | None = None
         position: Position | None = None
-        if any(key.startswith("GPS:") for key in row):
+        if file.suffix.lower() not in WRITE_SCOPES[settings.write_scope]:
+            kind = "RAW" if file.suffix.lower() in RAW_SUFFIXES else "JPEG"
+            status = f"未选择写入 {kind}"
+        elif row.get("ReadError"):
+            status = "无法读取照片：" + row["ReadError"]
+        elif has_existing_gps(row):
             status = "已有 GPS 元数据，跳过以免覆盖"
         elif not settings.in_place and (output / relative).exists():
             status = "输出文件已存在，不覆盖"
@@ -199,7 +210,7 @@ def create_preview(settings: Settings, tool: ExifTool,
             except ValueError as exc:
                 status = str(exc)
         entries.append(PhotoMatch(file, relative, capture, position, status,
-                                  size, mtime_ns))
+                                  size, mtime_ns, signatures[file][:2]))
     for path, size, mtime in snapshots:
         stat = path.stat()
         if (stat.st_size, stat.st_mtime_ns) != (size, mtime):
@@ -216,6 +227,8 @@ def process_preview(preview: Preview, tool: ExifTool,
         if (stat.st_size, stat.st_mtime_ns) != (size, mtime):
             raise RuntimeError(f"GPX 自预览后已变化，请重新预览：{path.name}")
     planned = [entry for entry in preview.entries if entry.position is not None]
+    if any(e.source.suffix.lower() not in WRITE_SCOPES[preview.settings.write_scope] for e in planned):
+        raise ValueError("预览与写入范围不一致，请重新预览")
     largest = max((entry.size for entry in planned), default=0)
     required = (2 * largest + 1024 * 1024 if preview.settings.in_place
                 else sum(entry.size for entry in planned) + largest)
@@ -234,7 +247,9 @@ def process_preview(preview: Preview, tool: ExifTool,
         destination = preview.settings.output.resolve() / entry.relative
         try:
             current = entry.source.stat()
-            if (current.st_size, current.st_mtime_ns) != (entry.size, entry.mtime_ns):
+            if (not entry.source.resolve().is_relative_to(preview.settings.photos.resolve())
+                    or (entry.file_id and entry.file_id != (current.st_dev, current.st_ino))
+                    or (current.st_size, current.st_mtime_ns) != (entry.size, entry.mtime_ns)):
                 raise RuntimeError("源照片自预览后已变化")
             if preview.settings.in_place:
                 def verify_capture(source, metadata):

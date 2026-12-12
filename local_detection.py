@@ -1,12 +1,12 @@
 """Content-addressed local detection cache; separate from cloud responses."""
 from hashlib import file_digest, sha256
 from pathlib import Path
-import sys
+from detector_model import model_path
 from bird_images import validate_sources
 
 
 def model_identity():
-    path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "models/yolox_s.onnx"
+    path = model_path()
     with path.open("rb") as source:
         return file_digest(source, "sha256").hexdigest()
 

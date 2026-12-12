@@ -1,4 +1,4 @@
-"""Offline release verification for the WebView2 edition; never submits photos."""
+"""Release verification for the WebView2 edition; never submits photos."""
 from datetime import datetime
 from dataclasses import asdict
 from contextlib import closing
@@ -17,7 +17,7 @@ from bird_store import RECORD_FILENAME
 from photo_workflow import Settings, create_preview
 
 
-def run(photos, gpx, report_path):
+def run(photos, gpx, report_path, *, download=False):
     import requests
     def blocked(*args, **kwargs):
         raise AssertionError("Live HTTP is disabled in release verification")
@@ -57,7 +57,7 @@ def run(photos, gpx, report_path):
             shutil.copy2(bird["source"], sample / Path(bird["source"]).name)
         backend.set_folder(str(sample))
         finish()
-        backend.configure({"gpx": [str(gpx)]})
+        backend.configure({"gpx": [str(gpx)], "write_scope": "both"})
         backend.preview_gps()
         finish()
         entries = backend.preview.entries
@@ -73,7 +73,7 @@ def run(photos, gpx, report_path):
         marked_id = backend.groups[0]["id"]
         backend.box(marked_id, [.1, .1, .4, .4])
         backend.annotate([marked_id], ["原档写入前标注"])
-        backend.write_gps()
+        backend.write_gps("both")
         finish()
         report["write"] = backend.job["result"]
         assert report["write"]["failed"] == 0 and report["write"]["written"] >= 2
@@ -139,8 +139,13 @@ def run(photos, gpx, report_path):
         assert not any(g["checked"] for g in backend.store.active())
         report["thumbnail"] = backend.image(identity, "thumb")["width"]
         report["preview_size"] = [backend.image(identity)[k] for k in ("width", "height")]
-        backend.detect([identity])
+        import detector_model
+        if download:
+            assert not detector_model.available()
+        backend.detect([identity], download=download)
         finish()
+        assert detector_model.available()
+        report["model_download_verified"] = download
         report["detections"] = len(backend.store.get(identity)["targets"])
         backend.detect([identity])
         finish()

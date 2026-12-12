@@ -1,5 +1,5 @@
 param([ValidateSet('onefile', 'portable', 'both')][string]$Mode = 'both', [string]$ReleaseDirectory = 'dist',
-      [string]$TrackFile = 'tests/fixtures/recording.gpx')
+      [switch]$DownloadModel, [string]$TrackFile = 'tests/fixtures/recording.gpx')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $release = [IO.Path]::GetFullPath((Join-Path $root $ReleaseDirectory))
@@ -17,11 +17,18 @@ foreach ($kind in $modes) {
     New-Item -ItemType Directory -Path $folder | Out-Null
     $report = Join-Path $folder 'report.json'
     $info = [Diagnostics.ProcessStartInfo]::new($exe)
+    $info.Environment['LOCALAPPDATA'] = $folder
+    if (-not $DownloadModel) {
+        $models = Join-Path $folder 'ShutterTail\models'
+        New-Item -ItemType Directory -Path $models | Out-Null
+        Copy-Item -LiteralPath "$root\models\yolox_s.onnx" -Destination $models
+    }
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     $info.WorkingDirectory = [IO.Path]::GetTempPath()
-    foreach ($arg in @('--verify-modern', $photos, $gpx, $report)) { $info.ArgumentList.Add($arg) }
+    $verifyMode = if ($DownloadModel) { '--verify-modern-download' } else { '--verify-modern' }
+    foreach ($arg in @($verifyMode, $photos, $gpx, $report)) { $info.ArgumentList.Add($arg) }
     $info.Environment['PATH'] = (($env:PATH -split ';' | Where-Object { $_ -notmatch '(?i)conda|python|ShutterTrail' }) -join ';')
     foreach ($name in @('PYTHONPATH', 'PYTHONHOME', 'CONDA_PREFIX', 'CONDA_DEFAULT_ENV')) { $null = $info.Environment.Remove($name) }
     $process = [Diagnostics.Process]::Start($info)

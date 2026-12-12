@@ -14,7 +14,7 @@ parser.add_argument('--output', type=Path, default=root/'build/search-bundle-che
 parser.add_argument('--release', type=Path, default=root/'dist')
 args = parser.parse_args()
 files = sorted(p for directory in ('web_ui', 'licenses', 'lightroom') for p in (root/directory).rglob('*') if p.is_file())
-files += [root/'assets/shuttertrail-glass.ico', root/'models/yolox_s.onnx']
+files += [root/'assets/shuttertrail-glass.ico']
 reports = {}
 for kind, exe in [('onefile', args.release/'ShutterTail.exe'), ('portable', args.release/'ShutterTailPortable/ShutterTailPortable.exe')]:
     manifest = ElementTree.fromstring(read_manifest_from_executable(str(exe)))
@@ -29,7 +29,7 @@ for kind, exe in [('onefile', args.release/'ShutterTail.exe'), ('portable', args
         assets[name] = sha256(packed).digest() == sha256(path.read_bytes()).digest()
     modules = archive.open_embedded_archive(next(n for n in archive.toc if n.endswith('.pyz')))
     checks = {}
-    for name in ('desktop_backend', 'photo_map', 'map_tiles', 'map_labels', 'track', 'route_motion', 'metadata', 'bird_images', 'bird_store',
+    for name in ('desktop_backend', 'detector_model', 'photo_map', 'map_tiles', 'map_labels', 'track', 'route_motion', 'metadata', 'bird_images', 'bird_store',
                  'modern_verification', 'desktop_app', 'exif_session', 'local_detection', 'preview_resources',
                  'runtime_dependencies', 'bird_detection', 'startup_timing', 'bird_workflow', 'windows_credentials',
                  'photo_libraries', 'photo_export', 'session_log', 'record_history', 'gps_history',
@@ -43,7 +43,8 @@ for kind, exe in [('onefile', args.release/'ShutterTail.exe'), ('portable', args
     mkl = [n for n in members if 'mkl' in n.lower() and n.endswith('.dll')]
     total = exe.stat().st_size if kind == 'onefile' else sum(p.stat().st_size for p in exe.parent.rglob('*') if p.is_file())
     no_places = not any('assets/places.' in n or n.endswith('/PHOTON.txt') or n.endswith('/GEONAMES.txt') for n in members) and not {'place_names','place_service'}.intersection(modules.toc)
-    reports[kind] = dict(passed=all(assets.values()) and all(checks.values()) and len(blas)==1 and not mkl and no_places and per_monitor_v2,
+    no_weights = not any(n.lower().endswith('.onnx') for n in members + list(names))
+    reports[kind] = dict(no_bundled_weights=no_weights, passed=no_weights and all(assets.values()) and all(checks.values()) and len(blas)==1 and not mkl and no_places and per_monitor_v2,
                          per_monitor_v2=per_monitor_v2,
                          assets=assets, python_modules=checks, openblas=blas, mkl=mkl, size=total,
                          no_place_feature=no_places,

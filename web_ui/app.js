@@ -123,7 +123,7 @@ function render() {
     if($('mapLightbox').open)$('mapLightbox').close();
   }
   $('folderTitle').textContent=state.folder?basename(state.folder):'选择你的照片文件夹';
-  $('folderPath').textContent=state.folder||'拖入照片文件夹，支持 JPG 和 Sony ARW，可包含子文件夹';$('folderPath').title=state.folder;
+  $('folderPath').textContent=state.folder||'拖入照片文件夹，支持 JPEG 与多品牌 RAW，可包含子文件夹';$('folderPath').title=state.folder;
   $('folderButton').textContent=state.folder?'更换文件夹':'选择文件夹';
   $('projectName').textContent=state.folder?basename(state.folder):'尚未选择';$('projectShortcut').title=state.folder||'打开照片库';
   $('projectShortcut').classList.toggle('current-library',!!state.folder);
@@ -142,6 +142,8 @@ function render() {
   }
   if(!$('city').options.length){$('city').innerHTML=Object.entries(state.cities).map(([label,value])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('');$('speed').innerHTML=Object.entries(state.speeds).map(([label,value])=>`<option value="${value}">${esc(label)} · ${value} m/s</option>`).join('')+'<option value="mixed">步行＋乘车</option>';}
   for(const [id,key] of [['city','timezone'],['speed','speed'],['offset','offset'],['delta','delta'],['stationary','stationary_m']])if(document.activeElement!==$(id))$(id).value=id==='speed'&&state.config.mixed_travel?'mixed':state.config[key];
+  $('writeScope').value=state.config.write_scope;
+  $('scopeWarning').hidden=state.config.write_scope==='jpeg';
   $('recordStatus').textContent=state.records_file?'记录已载入':'自动保存';
   $('recordStatus').title=state.records_file||'ShutterTrail.birds.sqlite3';
   $('trackChips').innerHTML=state.config.gpx.map((path,i)=>`<div class="track-chip" title="${esc(path)}">${icon('route')}<span>${esc(basename(path))}</span><button data-remove-track="${i}" aria-label="移除轨迹 ${esc(basename(path))}">${icon('close')}</button></div>`).join('');
@@ -178,7 +180,7 @@ function render() {
   if($('costDialog').open)updateCostConfirmation();
   if(page==='birds')syncBirdControls();
   if($('uploadDialog').open)updateUploadControls();
-  document.querySelectorAll('#city,#speed,#offset,#delta,#stationary,[data-remove-track]').forEach(el=>el.disabled=busy);
+  document.querySelectorAll('#city,#speed,#offset,#delta,#stationary,#writeScope,[data-remove-track]').forEach(el=>el.disabled=busy);
   syncTrackData();
 }
 function renderLibraryList(){
@@ -199,7 +201,7 @@ function syncTrackData(){
 }
 function renderGps() {
   const query=$('gpsSearch').value.toLowerCase();
-  const rows=state.rows.filter(r=>(r.name+' '+r.status).toLowerCase().includes(query)&&(!$('gpsReviewOnly')?.checked||r.review?.length||r.latitude===null));
+  const rows=state.rows.filter(r=>(r.name+' '+r.status).toLowerCase().includes(query)&&(!$('gpsReviewOnly')?.checked||r.review?.length||(r.latitude===null&&!r.status.includes('未选择写入'))));
   $('matchCount').textContent=state.rows.length;
   $('gpsEmpty').hidden=!!state.rows.length||gpsTab==='tracks';
   $('gpsTableWrap').hidden=!state.rows.length||gpsTab!=='photos';$('tracksView').hidden=gpsTab!=='tracks';
@@ -209,7 +211,7 @@ function renderGps() {
     if(!gpsWindow)gpsWindow=new VirtualList($('gpsTableWrap'),$('gpsRows'),44,r=>`<tr data-row="${r.index}" class="${r.index===gpsIndex?'selected':''}"><td title="${esc(r.name)}">${esc(basename(r.name))}</td><td>${esc(r.capture.length>5?r.capture.slice(5):r.capture)}</td><td>${r.delta===null?'—':r.delta.toFixed(1)+' s'}</td><td class="${r.latitude!==null?'status-ok':'status-skip'}" title="${esc(r.status)}">${esc(r.status)}</td></tr>`);
     gpsWindow.set(rows);
   }
-  const matched=state.rows.filter(r=>r.latitude!==null).length, done=state.rows.filter(r=>r.status==='完成').length;
+  const matched=state.rows.filter(r=>r.latitude!==null).length, done=state.rows.filter(r=>r.status.startsWith('完成')).length;
   $('gpsSummary').textContent=state.rows.length?`${state.rows_history?'历史记录 · ':''}${state.rows.length} 个文件 · ${matched} 个匹配${done?' · '+done+' 个已写入':''}`:'尚未预览';
   trackMap.update(state,page==='gps'&&gpsTab==='tracks');
   $('gpsDetail').hidden=gpsIndex===null||gpsTab!=='photos'||!state.rows[gpsIndex];
@@ -414,21 +416,36 @@ resizeGrip.addEventListener('pointerdown',e=>{resizeGrip.setPointerCapture(e.poi
 resizeGrip.addEventListener('pointerup',guarded(async e=>{if(!windowDrag)return;const start=windowDrag;windowDrag=null;await rpc('resize',{width:start.width+e.screenX-start.x,height:start.height+e.screenY-start.y});}));
 resizeGrip.addEventListener('pointercancel',()=>windowDrag=null);
 resizeGrip.addEventListener('keydown',guarded(async e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();await rpc('resize',{width:window.innerWidth+(e.key==='ArrowLeft'?-20:e.key==='ArrowRight'?20:0),height:window.innerHeight+(e.key==='ArrowUp'?-20:e.key==='ArrowDown'?20:0)});}));
-async function configure() { await command('configure',{timezone:$('city').value,speed:$('speed').value==='mixed'?5:Number($('speed').value),mixed_travel:$('speed').value==='mixed',stationary_m:Number($('stationary').value),offset:Number($('offset').value),delta:Number($('delta').value)}); }
+function reviewWrite(){
+  const scope=state.config.write_scope;
+  const planned=state.rows.filter(row=>row.latitude!==null);
+  const jpeg=planned.filter(row=>/\.jpe?g$/i.test(row.name)).length;
+  const raw=planned.length-jpeg;
+  const caution=raw?'将修改 RAW 原片。请先备份，并先用少量副本在常用修图软件中验证。':'只修改 JPEG 原片，RAW 保持不变。建议先备份。';
+  askReview(`写入 ${jpeg} 张 JPEG、${raw} 张 RAW？`,
+    caution+'\n将处理预览中所有匹配的文件，包括筛选隐藏项。已有定位会跳过。撤销定位无法替代原片备份。',
+    ()=>command('write',{write_scope:scope}));
+}
+async function detectLocally(){
+  if(await rpc('model_available'))return command('detect');
+  askReview('下载本地找鸟模型？','将从 YOLOX 官方 GitHub 下载约 36 MB 的模型并校验。照片留在本机，之后可离线使用。\n请确认适用的模型使用条款。也可将官方 yolox_s.onnx 放到程序旁的 models 文件夹。',
+    ()=>command('detect',{download:true}));
+}
+async function configure() { await command('configure',{write_scope:$('writeScope').value,timezone:$('city').value,speed:$('speed').value==='mixed'?5:Number($('speed').value),mixed_travel:$('speed').value==='mixed',stationary_m:Number($('stationary').value),offset:Number($('offset').value),delta:Number($('delta').value)}); }
 const actions={
  'choose-photos':()=>command('choose',{kind:'photos'}),'choose-gpx':()=>command('choose',{kind:'gpx'}),
  'libraries':()=>{renderLibraryList();$('librariesDialog').showModal();},
  'new-library':async()=>{if(await command('choose',{kind:'photos'}))$('librariesDialog').close();},
  'log-folder':()=>rpc('log_folder'),
  'retry-tracks':()=>{trackRequest=null;syncTrackData();},
- 'preview':async()=>{await configure();await command('preview');},'write':()=>command('write'),'reveal':()=>command('reveal'),
+ 'preview':async()=>{await configure();await command('preview');},'write':reviewWrite,'reveal':()=>command('reveal'),
  'next-birds':()=>go('birds'),'settings':()=>openSettings(),'upload-settings':()=>openSettings(true),'logs':()=>{$('logsText').textContent=state.logs.join('\n')||'暂无任务记录';$('logsDialog').showModal();},
  'export':()=>command('choose',{kind:'export'}),'pause':()=>command('pause'),
  'check-visible':()=>command('checked',{ids:filtered().map(g=>g.id),value:true}),
  'check-detected':()=>command('checked',{ids:filtered().filter(g=>g.targets.length).map(g=>g.id),value:true}),
  'uncheck':()=>command('checked',{ids:state.groups.filter(g=>g.checked).map(g=>g.id),value:false}),
  'select-all':()=>changeSelection('all'),'select-invert':()=>changeSelection('invert'),'select-clear':()=>changeSelection('clear'),
- 'detect':()=>command('detect'),
+ 'detect':detectLocally,
  'fit':()=>viewer.fit(),'actual':()=>upgradePreview(true),
  'previous':()=>adjacentPhoto(-1),'next':()=>adjacentPhoto(1),
  'focus':()=>{const active=document.querySelector('.bird-layout').classList.toggle('focused');focusButton.classList.toggle('active',active);focusButton.title=active?'恢复侧栏':'专注看图';focusButton.setAttribute('aria-label',focusButton.title);focusButton.setAttribute('aria-pressed',String(active));focusButton.innerHTML=icon(active?'collapse':'expand');},
@@ -463,7 +480,7 @@ document.addEventListener('click',guarded(async e=>{
 async function actionsForFrameRemove(id){await command('remove',{id:current,target:id});if(target===id)target=null;renderBirds(true);}
 document.addEventListener('change',guarded(async e=>{
   if(e.target.dataset.check){const el=e.target;try{await command('checked',{ids:[el.dataset.check],value:el.checked});}catch(error){el.checked=!el.checked;throw error;}return;}
-  if(['city','speed','offset','delta','stationary'].includes(e.target.id))return configure();
+  if(['city','speed','offset','delta','stationary','writeScope'].includes(e.target.id))return configure();
   if(e.target.id==='birdFilter')renderBirds(true);
 }));
 $('birdSearch').addEventListener('input',()=>renderBirds(true));$('gpsSearch').addEventListener('input',renderGps);

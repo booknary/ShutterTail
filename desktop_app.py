@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 from io import BytesIO
 import sys
+import detector_model
 import tempfile
 import shutil
 from threading import Thread
@@ -75,13 +76,14 @@ class Bridge:
                 "export_history": lambda: self._backend.export_history(p["id"]),
                 "presence": lambda: b.presence(p["ids"], p["value"]),
                 "preview": b.preview_gps,
-                "write": b.write_gps,
+                "write": lambda: b.write_gps(p.get("write_scope", "jpeg")),
                 "checked": lambda: b.checked(p["ids"], p["value"]),
                 "annotate": lambda: b.annotate(p["ids"], p["names"], p.get("target")),
                 "box": lambda: b.box(p["id"], p["box"], p.get("target")),
                 "remove": lambda: b.remove(p["id"], p.get("target"), p.get("name")),
                 "undo": b.undo,
-                "detect": b.detect,
+                "model_available": detector_model.available,
+                "detect": lambda: b.detect(download=p.get("download") is True),
                 "key": lambda: b.set_key(p["value"]),
                 "quota": b.query_quota,
                 "prepare": lambda: b.prepare(p.get("id"), p.get("target")),
@@ -472,8 +474,8 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "--verify-modern":
+    if len(sys.argv) == 5 and sys.argv[1] in {"--verify-modern", "--verify-modern-download"}:
         from modern_verification import run
-        sys.exit(0 if run(*sys.argv[2:]) else 1)
+        sys.exit(0 if run(*sys.argv[2:], download=sys.argv[1] == "--verify-modern-download") else 1)
     else:
         main()

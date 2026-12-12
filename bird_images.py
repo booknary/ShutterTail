@@ -7,7 +7,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 from PIL import Image, ImageOps
-from metadata import ExifTool
+from metadata import ExifTool, JPEG_SUFFIXES, RAW_SUFFIXES, PHOTO_SUFFIXES
 from photo_map import photo_information
 
 
@@ -30,7 +30,7 @@ def discover(folder: Path, tool: ExifTool, cache=None) -> list[dict]:
     paths = sorted(p.resolve() for p in folder.rglob("*")
                    if p.is_file() and not p.is_symlink() and not p.name.startswith(".shuttertrail-")
                    and ".shuttertail-lightroom" not in p.parts
-                   and p.suffix.lower() in {".jpg", ".jpeg", ".arw"})
+                   and p.suffix.lower() in PHOTO_SUFFIXES)
     metadata = cache.read(paths, tool) if cache is not None else tool.read(paths)
     buckets = {}
     for path in paths:
@@ -43,7 +43,7 @@ def discover(folder: Path, tool: ExifTool, cache=None) -> list[dict]:
         buckets.setdefault(key, []).append(path)
     groups = []
     for paths in buckets.values():
-        source = next((p for p in paths if p.suffix.lower() != ".arw"), paths[0])
+        source = next((p for p in paths if p.suffix.lower() in JPEG_SUFFIXES), paths[0])
         # A changed file creates a new group, so boxes cannot silently follow edited pixels.
         signatures = [(str(p), p.stat().st_size, p.stat().st_mtime_ns) for p in paths]
         identity = sha256(json.dumps(signatures, ensure_ascii=False).encode()).hexdigest()
@@ -53,7 +53,7 @@ def discover(folder: Path, tool: ExifTool, cache=None) -> list[dict]:
                            capture=str(metadata[source].get("ExifIFD:DateTimeOriginal", "—")),
                            map_info=photo_information(metadata, source, paths),
                            location=next((location_text(metadata[p]) for p in [source]+paths if location_text(metadata[p])),""),
-                           checked=False, labels=[], targets=[], detection="未筛查", active=True))
+                           checked=False, labels=[], targets=[], detection="无法读取" if metadata[source].get("ReadError") else "未筛查", active=True))
     return groups
 
 
@@ -76,7 +76,7 @@ def full_preview(group, tool=None):
     """Original JPEG bytes preserve detail and color profiles for local viewing only."""
     validate_sources(group)
     path = Path(group['source'])
-    raw = path.suffix.lower() == '.arw'
+    raw = path.suffix.lower() in RAW_SUFFIXES
     if raw:
         tool = tool or ExifTool()
     data = tool.embedded_jpeg(path) if raw else path.read_bytes()
@@ -86,16 +86,16 @@ def full_preview(group, tool=None):
     if raw and orientation == 1 and tool.orientation(path) != 1:
         with load_image(group, tool) as image, BytesIO() as stream:
             image.save(stream, 'PNG')
-            return stream.getvalue(), 'image/png', *image.size, 'ARW 内嵌预览'
+            return stream.getvalue(), 'image/png', *image.size, f'{path.suffix[1:].upper()} 内嵌预览'
     if orientation in {5, 6, 7, 8}:
         width, height = height, width
-    return data, 'image/jpeg', width, height, 'ARW 内嵌预览' if raw else '原始 JPEG'
+    return data, 'image/jpeg', width, height, f'{path.suffix[1:].upper()} 内嵌预览' if raw else '原始 JPEG'
 
 
 def load_image(group: dict, tool: ExifTool | None = None, *, thumbnail_size=None) -> Image.Image:
     validate_sources(group)
     path = Path(group["source"])
-    if path.suffix.lower() == ".arw":
+    if path.suffix.lower() in RAW_SUFFIXES:
         raw_tool = tool or ExifTool()
         data = raw_tool.embedded_jpeg(path)
         with Image.open(BytesIO(data)) as image:

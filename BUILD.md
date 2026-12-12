@@ -8,7 +8,7 @@
 
 - Install Microsoft Edge WebView2 Runtime. Use a Windows x64 Python 3.12 environment with pip, PyInstaller, tzdata, cffi, typing_extensions, packaging, Pillow and requests. The two requirements files document the project-local dependency versions. The packaged runtime reports Pillow 11.0.0, while the historical requirements list 11.1.0.
 - Get [ExifTool for Windows](https://exiftool.org/) (release build used 13.59). Keep the executable and its companion folder together as `vendor/exiftool/ExifTool.exe` and `vendor/exiftool/exiftool_files/`.
-- Follow [model download and checksum instructions](models/README.md). Place the verified file at `models/yolox_s.onnx`. The maintainer’s PowerShell script checks its SHA-256. If using the direct build commands below, check the hash yourself before building.
+- Builds exclude pretrained weights. For offline verification, supply [the official model](models/README.md) at `models/yolox_s.onnx`. To verify a clean first download instead, pass `-DownloadModel` to `tools/verify_desktop.ps1`. Each executable uses its own isolated verification directory.
 - In the repository root prepare the dependency directories below. Use the same Python environment for every command. These commands are setup instructions for a developer’s machine.
 
 ```powershell

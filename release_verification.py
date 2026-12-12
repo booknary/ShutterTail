@@ -157,7 +157,7 @@ def run(project: Path, report_path: Path):
             assert {(16,16),(32,32),(48,48),(256,256)}.issubset(image_icon.ico.sizes())
         with tempfile.TemporaryDirectory(prefix="shuttertrail_release_") as temporary:
             destination = Path(temporary)
-            preview = create_preview(Settings(folder,project/"tests/fixtures/recording.gpx",destination),tool)
+            preview = create_preview(Settings(folder,project/"tests/fixtures/recording.gpx",destination,write_scope="both"),tool)
             report["gps_matches"] = sum(e.position is not None for e in preview.entries)
             assert report["gps_matches"]==158
             for path in originals:

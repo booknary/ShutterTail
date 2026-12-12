@@ -44,6 +44,18 @@ When you add the file, inspect **轨迹详情** (Track details). Check the point
 
 ## 2. Match times before writing locations
 
+GPX 1.0 and 1.1 tracks need coordinates and a timestamp with a time zone on each usable track point, such as `2026-05-16T07:05:30+08:00`. A start time alone cannot locate a photo. Missing elevation stays blank. See [tested formats and cameras](compatibility.md).
+
+**Back up originals first.** Each time you open a library, **GPS 写入范围** resets to JPEG only. Changing it requires a fresh preview.
+
+| Choice | What changes in a JPEG + RAW pair |
+| --- | --- |
+| 仅 JPEG | Only the JPEG |
+| JPEG 和 RAW | Both files, matched and checked separately |
+| 仅 RAW | Only the RAW file |
+
+The confirmation lists file counts for the entire folder, including subfolders and rows hidden by filters. Test RAW copies in your usual editor first. Check skipped or failed rows before continuing. Undo removes the added GPS fields. It does not guarantee a byte-for-byte restore.
+
 ![Matching a photo to a track point two seconds earlier](images/match.png)
 
 1. **添加轨迹** adds one or more GPX files. Set **照片时区** to the time zone used by your camera. The screenshot shows Beijing time (UTC+8). Use the offset in effect on the day of the shoot, including daylight saving time where applicable.
@@ -55,9 +67,11 @@ When you add the file, inspect **轨迹详情** (Track details). Check the point
 
 **Long stops?** If the nearest point exceeds the default 60-second limit, the app checks the points on either side of the shutter time. If they belong to one continuous segment and are within 20 metres of each other, it can use the closer one in time. This helps during tripod sessions. An out-and-back walk can also end near its starting point, so review the result. Set **停留点最大间距** to 0 to disable this fallback.
 
-**No matches?** Look for `trkpt` elements with coordinates and `time` inside a `trkseg`. Waypoints, a route outline or a single start time are insufficient. Make sure your JPEG retains the camera’s original capture time.
+**No matches?** Look for `trkpt` elements with coordinates and `time` inside a `trkseg`. Waypoints, a route outline or a single start time are insufficient. Make sure your photo retains the original capture time. For RAW-only shoots, the default scope skips every file. Test copies with **仅 RAW** and preview again. If validation fails, export a JPEG with its original capture time and geotag that copy.
 
 ## 3. Label individual birds
+
+The first time you click **本地识别**, confirm the download of YOLOX-S (about 36 MB) from the official GitHub release. No photo is sent. After verification, the model stays in `%LOCALAPPDATA%\ShutterTail\models` for offline use. You can also get `yolox_s.onnx` from the [official release](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) and place it in a `models` folder beside the EXE. See [model terms and checksum](../models/README.md).
 
 ![Local detection, a manual box and the optional upload button](images/birds.png)
 
