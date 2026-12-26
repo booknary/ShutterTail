@@ -2,9 +2,17 @@
 
 [简体中文](README.md) · [Download for Windows · 2026.12.26.1](https://github.com/booknary/ShutterTail/releases/latest) · [Report an issue](https://github.com/booknary/ShutterTail/issues)
 
-**[Video tutorial in Chinese (MP4)](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4)** · [Practice photos and GPX (ZIP)](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip) · [English guide](docs/guide.en.md) · [中文图解](docs/guide.zh.md)
-
 **Take photos with your camera, record a walk on your phone, then find your bird photos on a map.**
+
+## Video tutorial
+
+10 min 56 sec · Mandarin audio and Chinese captions. Follow along with three Great Egret photos to geotag, label and export your own shots.
+
+https://github.com/user-attachments/assets/6b4d8463-204c-440d-a208-3ed5537ceedc
+
+**[Download the 1080p video](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4)** · [Practice photos and GPX (ZIP)](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip) · [English guide](docs/guide.en.md) · [中文图解](docs/guide.zh.md)
+
+## What ShutterTail does
 
 Which stretch of river was that Great Egret on? ShutterTail pairs each photo’s capture time with a point on your GPX track. You can review the proposed coordinates, add missing GPS tags, label individual birds and search across folders. If you have no track, you can still label birds and compare shots.
 

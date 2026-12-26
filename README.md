@@ -2,9 +2,17 @@
 
 [English](README.en.md) · [下载 Windows 版 2026.12.26.1](https://github.com/booknary/ShutterTail/releases/latest) · [反馈问题](https://github.com/booknary/ShutterTail/issues)
 
-**[中文视频教程（MP4）](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4)** · [练习照片和 GPX（ZIP）](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip) · [中文图解](docs/guide.zh.md) · [English guide](docs/guide.en.md)
-
 **相机拍照片，手机记轨迹。回家后，按鸟名找照片，在地图上看拍摄地点。**
+
+## 视频教程
+
+10 分 56 秒 · 中文解说与字幕。用三张大白鹭照片练习定位、标注和导出。
+
+https://github.com/user-attachments/assets/6b4d8463-204c-440d-a208-3ed5537ceedc
+
+**[下载 1080p 视频](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4)** · [练习照片和 GPX（ZIP）](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip) · [中文图解](docs/guide.zh.md) · [English guide](docs/guide.en.md)
+
+## 羽迹能做什么
 
 你还记得上次拍到大白鹭是哪一段河岸吗？羽迹把相机记录的拍摄时间和手机导出的 GPX 轨迹文件对起来，帮你给没有 GPS 的照片补上位置。你可以框出画面里的每一只鸟，记下鸟名，再按日期或收藏筛选，拖动地图查看这片区域拍过的照片。没有轨迹也能整理鸟种。
 
