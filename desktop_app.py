@@ -76,7 +76,7 @@ class Bridge:
                 "export_history": lambda: self._backend.export_history(p["id"]),
                 "presence": lambda: b.presence(p["ids"], p["value"]),
                 "preview": b.preview_gps,
-                "write": lambda: b.write_gps(p.get("write_scope", "jpeg")),
+                "write": lambda: b.write_gps(p.get("write_scope", "jpeg"), selection=p),
                 "checked": lambda: b.checked(p["ids"], p["value"]),
                 "annotate": lambda: b.annotate(p["ids"], p["names"], p.get("target")),
                 "box": lambda: b.box(p["id"], p["box"], p.get("target")),

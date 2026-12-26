@@ -56,7 +56,8 @@ class LibraryMap {
     if(current&&!a.state.groups.some(g=>g.id===current.id))a.state.groups.push(current);
     a.species=result.species;
     if(!$('mapDate').value){$('mapDate').innerHTML='<option value="">全部日期</option>'+result.dates.map(d=>`<option value="${esc(d)}">${d==='unknown'?'拍摄日期未记录':esc(d)}</option>`).join('');$('mapDate').dataset.signature='indexed';}
-    $('mapSummary').textContent=`全部照片库 · ${result.total} 组照片 · ${result.located} 组有位置`;
+    const source=options.folder?'相册限定 '+basename(options.folder):'全部照片库';
+    $('mapSummary').textContent=`${source} · ${result.total} 组照片 · ${result.located} 组有位置`;
     if(result.cluster_limited)$('mapSummary').textContent+=' · 当前视野点位密集，放大可进一步展开';
     $('mapMissing').textContent=`未上图 · ${result.missing}`;$('mapMissing').classList.toggle('active',a.missing);
     $('mapSearchHint').hidden=true;$('mapClearSearch').hidden=!$('mapSearch').value;

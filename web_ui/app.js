@@ -119,6 +119,9 @@ function render() {
   }
   const folderChanged=state.folder!==lastFolder;
   if(folderChanged){lastFolder=state.folder;current=null;target=null;selected.clear();viewer.clear();images.clear();lastGroupSignature='';lastDetailSignature='';lastRowsSignature='';gpsIndex=null;trackRequest=null;
+    $('gpsSearch').value='';$('gpsReviewOnly').checked=false;
+    $('calibrationTime').value='';
+    if($('calibrationDialog').open)$('calibrationDialog').close();
     if(page==='birds')pendingPage='birds';
     if($('mapLightbox').open)$('mapLightbox').close();
   }
@@ -141,7 +144,8 @@ function render() {
     $('homeFilmstrip').innerHTML=state.groups.slice(0,7).map(g=>`<img data-photo="${esc(g.id)}" alt="${esc(g.name)}">`).join('')+(state.groups.length?`<span>共 ${state.groups.length} 组照片</span>`:'');fillThumbnails($('homeFilmstrip'));
   }
   if(!$('city').options.length){$('city').innerHTML=Object.entries(state.cities).map(([label,value])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('');$('speed').innerHTML=Object.entries(state.speeds).map(([label,value])=>`<option value="${value}">${esc(label)} · ${value} m/s</option>`).join('')+'<option value="mixed">步行＋乘车</option>';}
-  for(const [id,key] of [['city','timezone'],['speed','speed'],['offset','offset'],['delta','delta'],['stationary','stationary_m']])if(document.activeElement!==$(id))$(id).value=id==='speed'&&state.config.mixed_travel?'mixed':state.config[key];
+  for(const [id,key] of [['city','timezone'],['speed','speed'],['offset','offset'],['delta','delta'],['stationary','stationary_m']])if(folderChanged||document.activeElement!==$(id))$(id).value=id==='speed'&&state.config.mixed_travel?'mixed':state.config[key];
+  $('gpsThresholds').textContent=gpsThresholds(state.config);
   $('writeScope').value=state.config.write_scope;
   $('scopeWarning').hidden=state.config.write_scope==='jpeg';
   $('recordStatus').textContent=state.records_file?'记录已载入':'自动保存';
@@ -168,14 +172,18 @@ function render() {
   document.querySelectorAll('[data-action]').forEach(button=>{
     const allowed=['logs','settings','upload-settings','pause','fit','actual','reveal','focus','previous','next'];
     if(state.job.kind==='懂鸟识别')allowed.push('uncheck');
-    if(!allowed.includes(button.dataset.action))button.disabled=busy;
+    if(button.id!=='writeButton'&&!allowed.includes(button.dataset.action))button.disabled=busy;
   });
-  $('writeButton').disabled=busy||!state.can_write||!state.rows.some(r=>r.latitude!==null&&!r.status.startsWith('完成'));
   viewer.editable=!busy;
-  const undoButton=document.querySelector('[data-action="undo"]');
-  undoButton.disabled=busy||!state.undo;undoButton.title=state.undo?'撤销：'+state.undo_label:'没有可撤销的标注';
-  $('identifyText').textContent=`上传识别 · ${state.groups.filter(g=>g.checked).length}`;
-  $('detectText').textContent=`本地识别 · ${state.groups.length} 组`;
+  const undoLabel=state.undo&&state.undo_label?'撤销「'+state.undo_label+'」':'撤销上次记录修改';
+  document.querySelectorAll('[data-action="undo"]').forEach(button=>{
+    button.disabled=busy||!state.undo;
+    button.title=state.undo?undoLabel+'（Ctrl+Z）':'没有可撤销的记录修改';
+    button.setAttribute('aria-label',undoLabel);
+    if(button.id==='undoRecord')button.textContent=undoLabel;
+  });
+  $('identifyText').textContent=`核对上传清单 · ${state.groups.filter(g=>g.checked).length}`;
+  $('detectText').textContent=`本地找鸟框 · ${state.groups.length} 组`;
   syncSettingsControls();
   if($('costDialog').open)updateCostConfirmation();
   if(page==='birds')syncBirdControls();
@@ -199,42 +207,110 @@ function syncTrackData(){
   trackRequest=key;
   command('map_tracks').catch(e=>showToast(e.message));
 }
+function gpsThresholds(config){
+  const offset=config.offset;
+  const clock=offset===0?'偏移 0 秒':`相机${offset>0?'快':'慢'} ${Math.abs(offset)} 秒`;
+  return `${clock} · 时差 ${config.delta} 秒 · ${config.stationary_m?'停留 '+config.stationary_m+' 米':'停留关闭'}`;
+}
+function gpsFailed(row){return row.status.startsWith('失败');}
+function gpsNeedsReview(row){
+  return gpsFailed(row)||row.review?.length||(row.latitude===null&&!row.status.includes('未选择写入'));
+}
+function gpsSelection(){
+  const query=$('gpsSearch').value.trim().toLowerCase(),review=$('gpsReviewOnly').checked;
+  const filtered=!!query||review;
+  const rows=filtered?state.rows.filter(r=>(!query||(r.name+' '+r.status).toLowerCase().includes(query))&&(!review||gpsNeedsReview(r))):state.rows;
+  const planned=state.can_write?rows.filter(r=>r.latitude!==null&&!gpsFailed(r)&&!r.status.startsWith('完成')):[];
+  return {rows,planned,filtered,query,review};
+}
+let gpsSource=null;
 function renderGps() {
-  const query=$('gpsSearch').value.toLowerCase();
-  const rows=state.rows.filter(r=>(r.name+' '+r.status).toLowerCase().includes(query)&&(!$('gpsReviewOnly')?.checked||r.review?.length||(r.latitude===null&&!r.status.includes('未选择写入'))));
-  $('matchCount').textContent=state.rows.length;
-  $('gpsEmpty').hidden=!!state.rows.length||gpsTab==='tracks';
-  $('gpsTableWrap').hidden=!state.rows.length||gpsTab!=='photos';$('tracksView').hidden=gpsTab!=='tracks';
-  const signature=JSON.stringify(rows)+gpsIndex;
-  if(signature!==lastRowsSignature){
-    lastRowsSignature=signature;
-    if(!gpsWindow)gpsWindow=new VirtualList($('gpsTableWrap'),$('gpsRows'),44,r=>`<tr data-row="${r.index}" class="${r.index===gpsIndex?'selected':''}"><td title="${esc(r.name)}">${esc(basename(r.name))}</td><td>${esc(r.capture.length>5?r.capture.slice(5):r.capture)}</td><td>${r.delta===null?'—':r.delta.toFixed(1)+' s'}</td><td class="${r.latitude!==null?'status-ok':'status-skip'}" title="${esc(r.status)}">${esc(r.status)}</td></tr>`);
-    gpsWindow.set(rows);
+  const {rows,planned,filtered,query,review}=gpsSelection();
+  const showing=rows.length,total=state.rows.length;
+  const prior=gpsIndex;
+  if(!showing)gpsIndex=null;
+  else if((prior!==null||filtered)&&!rows.some(r=>r.index===prior))gpsIndex=rows[0].index;
+  $('matchCount').textContent=filtered?`${showing}/${total}`:total;
+  const empty=$('gpsEmpty');
+  empty.hidden=!!showing||gpsTab==='tracks';
+  if(!empty.hidden){
+    empty.querySelector('h3').textContent=total?'没有符合筛选条件的照片':state.config.gpx.length?'轨迹已添加':'尚未添加轨迹';
+    empty.querySelector('p').textContent=total?'清空搜索或取消“待核对”以查看其他文件。':'添加 GPX 轨迹后，点“预览匹配结果”核对每张照片的位置。';
   }
-  const matched=state.rows.filter(r=>r.latitude!==null).length, done=state.rows.filter(r=>r.status.startsWith('完成')).length;
-  $('gpsSummary').textContent=state.rows.length?`${state.rows_history?'历史记录 · ':''}${state.rows.length} 个文件 · ${matched} 个匹配${done?' · '+done+' 个已写入':''}`:'尚未预览';
+  $('gpsTableWrap').hidden=!showing||gpsTab!=='photos';$('tracksView').hidden=gpsTab!=='tracks';
+  const signature=JSON.stringify([query,review,gpsIndex]);
+  if(signature!==lastRowsSignature||gpsSource!==state.rows){
+    lastRowsSignature=signature;gpsSource=state.rows;
+    if(!gpsWindow)gpsWindow=new VirtualList($('gpsTableWrap'),$('gpsRows'),44,r=>`<tr data-row="${r.index}" class="${r.index===gpsIndex?'selected':''}"><td title="${esc(r.name)}">${esc(basename(r.name))}</td><td>${esc(r.capture.length>5?r.capture.slice(5):r.capture)}</td><td>${r.delta===null?'—':r.delta.toFixed(1)+' s'}</td><td class="${gpsFailed(r)?'error-text':r.latitude!==null?'status-ok':'status-skip'}" title="${esc(r.status)}">${esc(r.status)}</td></tr>`);
+    gpsWindow.set(rows);
+    if(gpsIndex!==null&&gpsTab==='photos'&&page==='gps')gpsWindow.reveal(rows.findIndex(r=>r.index===gpsIndex));
+  }
+  const done=rows.filter(r=>r.status.startsWith('完成')).length,failed=state.rows.filter(gpsFailed).length;
+  const counts=filtered?`显示 ${showing} / ${total}`:`共 ${total} 个文件`;
+  const result=state.can_write?(planned.length?`可写入 ${planned.length} 个`:'无可写入文件')
+    :state.job.busy?'处理中':`已写入 ${done} 个 · 需重新预览`;
+  $('gpsSummary').textContent=total?`${state.rows_history?'历史 · ':''}${counts} · ${result}${failed?' · 全库失败 '+failed+' 个':''}`:'尚未预览';
+  $('gpsSummary').classList.toggle('error-text',!!failed);
+  const write=$('writeButton');
+  write.disabled=state.job.busy||!planned.length;
+  const caption=filtered?'写入筛选结果':'写入原照片';
+  if(write.textContent!==caption)write.innerHTML=icon('download')+caption;
+  write.title=planned.length?`只写入${filtered?'筛选结果':'当前库'}中 ${planned.length} 个匹配文件`:state.can_write?'当前结果中没有可写入的文件':'请先预览匹配结果';
   trackMap.update(state,page==='gps'&&gpsTab==='tracks');
-  $('gpsDetail').hidden=gpsIndex===null||gpsTab!=='photos'||!state.rows[gpsIndex];
-  if(!$('gpsDetail').hidden){
+  const detail=$('gpsDetail');
+  detail.hidden=gpsIndex===null||gpsTab!=='photos'||!state.rows[gpsIndex];
+  if(detail.hidden){
+    if(detail.dataset.rowKey){delete detail.dataset.rowKey;drawGpsDetail(null);}
+  }else if(page==='gps'){
     const row=state.rows[gpsIndex],key=JSON.stringify([state.folder,row]);
-    if($('gpsDetail').dataset.rowKey!==key){
-      $('gpsDetail').dataset.rowKey=key;
+    if(detail.dataset.rowKey!==key){
+      detail.dataset.rowKey=key;
       drawGpsDetail(row);
     }
   }
 }
 function selectGps(index) { gpsIndex=index;renderGps(); }
 function drawGpsDetail(r) {
+  if(!r){$('gpsDetail').replaceChildren();return;}
   $('gpsDetail').innerHTML=`${r.group?`<img data-photo="${esc(r.group)}" alt="匹配照片预览">`:''}<div><strong>${esc(r.name)}</strong><br>${r.latitude===null?esc(r.status):`${r.latitude.toFixed(7)}, ${r.longitude.toFixed(7)} · 海拔 ${r.altitude??'—'} m<br>轨迹点 ${esc(r.time)}${r.midpoint?' · 等距中点':''}<br>${esc(basename(r.source))}`}</div>`;
+  if(gpsFailed(r)&&r.latitude!==null){
+    const warning=document.createElement('p');
+    warning.className='error-text';warning.textContent=r.status+'（下方仅为预览位置）';
+    $('gpsDetail').querySelector('strong').after(warning);
+  }
   fillThumbnails($('gpsDetail'));
 }
-function renderBirds(force=false) {
+function birdEditIds(id=current) {
+  const ids=PhotoSelection.scope(filtered(),selected,current,'selected');
+  if(!id||id!==current||!ids.includes(current)||ids.length!==selected.size)
+    throw new Error('所选照片已变化，请重新选择照片');
+  return target?[current]:ids;
+}
+function renderBirds(force=false,pickFirst=false) {
   const list=filtered();
+  if(selected.size){
+    const visible=new Set(list.map(g=>g.id));
+    for(const id of selected)if(!visible.has(id))selected.delete(id);
+  }
+  if(!selected.has(current)){
+    const next=[...selected].at(-1)||(pickFirst&&list[0]?.id);
+    if(next){
+      selectPhoto(next,{preserveSelection:true}).catch(e=>showToast(e.message));
+      return;
+    }
+    current=null;target=null;lastDetailSignature='';
+    viewer.clear();
+    $('currentName').textContent='选择一张照片';$('currentName').title='';
+    for(const id of ['currentCapture','fileKinds','frameCount','previewQuality'])$(id).textContent='';
+    $('canvasEmpty').hidden=false;
+    $('canvasEmpty').querySelector('p').textContent=list.length?'选择照片查看预览':'没有符合条件的照片';
+    $('canvasEmpty').querySelector('small').textContent=list.length?'可添加、调整鸟框并记录鸟种。':'请修改搜索词或筛选条件';
+  }
   const sig=JSON.stringify(list.map(g=>[g.id,g.checked,g.detection,g.targets.length,namesOf(g)]))+current+[...selected].join();
   if(force||sig!==lastGroupSignature){
     thumbnailObserver.disconnect();
     lastGroupSignature=sig;
-    if(!birdWindow)birdWindow=new VirtualList($('birdList'),$('birdList'),78,g=>`<div class="photo-row upload-mode ${selected.size>1&&selected.has(g.id)?'selected':''} ${current===g.id?'browse':''}" data-group="${g.id}" role="button" tabindex="0" aria-label="浏览 ${esc(g.name)}"><input type="checkbox" data-check="${g.id}" ${g.checked?'checked':''} aria-label="将 ${esc(g.name)} 用于上传识别"><img data-photo="${g.id}" alt=""><div><strong title="${esc(g.name)}">${esc(basename(g.name))}</strong><small>${esc(namesOf(g).join('、')|| (g.targets.length?g.targets.length+' 个鸟框':g.detection==='未筛查'?'未本地识别':g.detection))}</small></div></div>`,fillThumbnails);
+    if(!birdWindow)birdWindow=new VirtualList($('birdList'),$('birdList'),78,g=>`<div class="photo-row upload-mode ${selected.size>1&&selected.has(g.id)?'selected':''} ${current===g.id?'browse':''}" data-group="${g.id}" role="button" tabindex="0" aria-label="浏览 ${esc(g.name)}"><input type="checkbox" data-check="${g.id}" ${g.checked?'checked':''} aria-label="将 ${esc(g.name)} 用于上传识别"><img data-photo="${g.id}" alt=""><div><strong title="${esc(g.name)}">${esc(basename(g.name))}</strong><small>${esc(namesOf(g).join('、')|| (g.targets.length?g.targets.length+' 个鸟框':g.detection==='未筛查'?'尚未找鸟框':g.detection))}</small></div></div>`,fillThumbnails);
     birdWindow.set(list);
     fillThumbnails($('birdList'));
   }
@@ -244,7 +320,7 @@ function renderBirds(force=false) {
     if(target&&!g.targets.some(t=>t.id===target))target=null;
     $('currentName').textContent=basename(g.name);$('currentName').title=g.name;$('currentCapture').textContent=MapUtils.captureMinute(g.capture);
     $('fileKinds').textContent=[...new Set(g.files.map(f=>f.split('.').pop().toUpperCase()))].join(' + ');
-    $('frameCount').textContent=g.targets.length?`${g.targets.length} 个鸟框`:(g.detection==='未检出鸟'?'未检出鸟，可人工补框':'尚未本地识别');
+    $('frameCount').textContent=g.targets.length?`${g.targets.length} 个鸟框`:(g.detection==='未检出鸟'?'未检出鸟，可人工补框':'尚未在本地找鸟框');
     $('canvasCaption').hidden=true;
     viewer.setTargets(g.targets,target);
   }
@@ -260,7 +336,7 @@ function syncBirdControls() {
     const button=document.querySelector(`[data-action="select-${operation}"]`);
     button.disabled=busy&&!(operation==='clear'&&state.job.kind==='懂鸟识别');
     if(operation!=='clear'&&!list.length)button.disabled=true;
-    button.setAttribute('aria-label',`上传勾选：${{all:'全选当前列表',invert:'反选当前列表',clear:'清空全部'}[operation]}`);
+    button.setAttribute('aria-label',`上传勾选：${{all:'勾选当前列表待上传',invert:'反选当前列表',clear:'清空全部'}[operation]}`);
   }
   document.querySelectorAll('[data-check]').forEach(el=>el.disabled=busy&&!(state.job.kind==='懂鸟识别'&&groupById(el.dataset.check).checked));
 }
@@ -269,26 +345,40 @@ async function changeSelection(mode) {
   await command('checked',{ids,value:mode==='invert'?'invert':mode==='all'});
 }
 async function selectPhoto(id,event=null) {
-  if(event?.preserveSelection){}
-  else if(event?.ctrlKey||event?.metaKey){if(selected.has(id))selected.delete(id);else selected.add(id);}
-  else if(event?.shiftKey&&current){const ids=filtered().map(g=>g.id),a=ids.indexOf(current),b=ids.indexOf(id);if(a>=0&&b>=0)ids.slice(Math.min(a,b),Math.max(a,b)+1).forEach(i=>selected.add(i));}
+  const ids=filtered().map(g=>g.id);
+  if(!ids.includes(id))return;
+  if(event?.preserveSelection)selected.add(id);
+  else if(event?.ctrlKey||event?.metaKey){
+    if(selected.delete(id))id=selected.has(current)?current:[...selected].at(-1)??null;
+    else selected.add(id);
+  }
+  else if(event?.shiftKey&&ids.includes(current)){const a=ids.indexOf(current),b=ids.indexOf(id);ids.slice(Math.min(a,b),Math.max(a,b)+1).forEach(i=>selected.add(i));}
   else selected=new Set([id]);
-  const changed=current!==id;current=id;target=null;renderBirds(true);birdWindow?.reveal(filtered().findIndex(g=>g.id===id));
+  const changed=current!==id;current=id;target=null;
+  if(changed&&$('speciesInput'))$('speciesInput').value='';
+  renderBirds(true);
+  if(!id)return;
+  birdWindow?.reveal(ids.indexOf(id));
   if(!changed&&viewer.image)return;
   viewer.clear();$('canvasEmpty').hidden=false;$('canvasEmpty').querySelector('p').textContent='正在加载照片…';$('canvasEmpty').querySelector('small').textContent='读取原始图像，校正显示方向';
-  try{const data=await fetchImage(id,'view',()=>current===id&&page==='birds');if(data&&current===id&&page==='birds'){await viewer.setImage(data,id);$('canvasEmpty').hidden=true;const g=groupById(id);if(g)viewer.setTargets(g.targets,target);}}
+  try{const data=await fetchImage(id,'view',()=>current===id&&page==='birds');if(data&&current===id&&page==='birds'){await viewer.setImage(data,id);if(current!==id||page!=='birds')return;$('canvasEmpty').hidden=true;const g=groupById(id);if(g)viewer.setTargets(g.targets,target);}}
   catch(e){if(current===id){$('canvasEmpty').hidden=false;showToast(e.message);}}
 }
 function sourceName(t) { const sources=new Set(t.sources||[t.origin]);if(t.score!==null&&t.score!==undefined)sources.add('local');if(t.suggestions.length)sources.add('api');return ['local','manual','api'].filter(s=>sources.has(s)).map(s=>({local:'本地',manual:'手动',api:'懂鸟'}[s])).join(' + '); }
 function tags(names,frame=null) { return `<div class="tags">${names.map(n=>`<span class="tag"><span>${esc(n)}</span><button data-remove-name="${esc(n)}" ${frame?`data-target="${frame}"`:''} title="移除人工标注" aria-label="移除 ${esc(n)}">×</button></span>`).join('')}</div>`; }
 function renderAnnotations(force=false) {
-  const g=groupById(current); if(!g){$('annotationBody').innerHTML='<div class="empty-small">选中照片后，在这里记录鸟种。</div>';return;}
+  const g=groupById(current);
+  if(!g){
+    if(namePicker.owner?.id==='speciesInput')namePicker.close();
+    $('annotationBody').innerHTML='<div class="empty-small">选中照片后，在这里记录鸟种。</div>';
+    return;
+  }
   const sig=JSON.stringify(g)+target+[...selected].join()+state.job.busy;if(!force&&sig===lastDetailSignature)return;lastDetailSignature=sig;
   const previous=$('speciesInput')?.value||'', wasFocused=document.activeElement?.id==='speciesInput';
   const expanded=new Set([...document.querySelectorAll('[data-candidates][open]')].map(el=>el.dataset.candidates));
   const scope=target?`鸟框 ${g.targets.findIndex(t=>t.id===target)+1}`:selected.size>1?`已选 ${selected.size} 组照片`:'当前照片';
   if(namePicker.owner?.id==='speciesInput')namePicker.close();
-  $('annotationBody').innerHTML=`<div class="label-heading"><span>人工标注 ${helpButton(target?"逐鸟标注保留照片的上传勾选。已有记录保留，人工确认优先。":"照片级或批量标注保留已有记录，并取消对应照片的上传勾选；需要 AI 复核时可重新勾选。","人工标注说明")}</span><small>${esc(scope)}</small></div><div class="manual-form"><div class="name-input"><input id="speciesInput" autocomplete="off" placeholder="输入或选择鸟种" aria-label="鸟种名称"><button type="button" class="name-toggle" data-name-toggle="speciesInput" aria-label="选择已有鸟种">${icon('chevron',15)}</button></div><button class="primary full" data-action="annotate">${icon('plus')}添加到${esc(scope)}</button></div>${g.labels.length?tags(g.labels):''}<div class="annotation-section"><div class="label-heading"><span>鸟框与候选 ${helpButton("本地识别只判断可能有鸟的位置，不识别鸟种。懂鸟候选需要人工确认；也可直接填写名称。选择某个框后可单独补识别该裁剪，仍需先勾选当前照片用于上传。","鸟框与候选说明")}</span><small>${g.targets.length} 个目标</small></div>${target?'<button class="text-button" data-action="clear-target">返回照片级标注</button>':''}${g.targets.map((t,i)=>`<div class="frame-card ${t.id===target?'active':''}" data-frame="${t.id}"><div class="frame-card-header"><strong>${String(i+1).padStart(2,'0')} · ${t.manual.length?esc(t.manual[0]):'待确认'}</strong><small>${esc(sourceName(t))}</small><button class="icon-button" data-delete-frame="${t.id}" title="删除这个框" aria-label="删除鸟框 ${i+1}">${icon('close')}</button></div>${tags(t.manual,t.id)}${RecognitionUI.candidates(t,esc,expanded.has(t.id))}${!t.suggestions.length?'<p class="frame-empty">尚未识别鸟种</p>':''}${target===t.id?`<button class="secondary crop-button" data-action="crop">${icon('cloud',13)}仅补识别这个框</button>`:''}</div>`).join('')||'<p class="frame-empty">暂无鸟框</p>'}</div>${g.location?`<p class="location-note">${esc(g.location)}</p>`:''}`;
+  $('annotationBody').innerHTML=`<div class="label-heading"><span>人工标注 ${helpButton(target?"逐鸟标注保留照片的上传勾选。已有记录保留，人工确认优先。":"照片级或批量标注保留已有记录，并取消对应照片的上传勾选；需要 AI 复核时可重新勾选。","人工标注说明")}</span><small>${esc(scope)}</small></div><div class="manual-form"><div class="name-input"><input id="speciesInput" autocomplete="off" placeholder="输入或选择鸟种" aria-label="鸟种名称"><button type="button" class="name-toggle" data-name-toggle="speciesInput" aria-label="选择已有鸟种">${icon('chevron',15)}</button></div><button class="primary full" data-action="annotate">${icon('plus')}添加到 <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(target||selected.size>1?scope:g.name)}">${esc(target||selected.size>1?scope:basename(g.name))}</span></button></div>${g.labels.length?tags(g.labels):''}<div class="annotation-section"><div class="label-heading"><span>鸟框与候选 ${helpButton("本地找鸟框只标出可能有鸟的位置，不识别鸟种。懂鸟候选需要人工确认；也可直接填写名称。选择某个框后可单独补识别该裁剪，仍需先勾选当前照片用于上传。","鸟框与候选说明")}</span><small>${g.targets.length} 个目标</small></div>${target?'<button class="text-button" data-action="clear-target">返回照片级标注</button>':''}${g.targets.map((t,i)=>`<div class="frame-card ${t.id===target?'active':''}" data-frame="${t.id}"><div class="frame-card-header"><strong>${String(i+1).padStart(2,'0')} · ${t.manual.length?esc(t.manual[0]):'待确认'}</strong><small>${esc(sourceName(t))}</small><button class="icon-button" data-delete-frame="${t.id}" title="删除这个框" aria-label="删除鸟框 ${i+1}">${icon('close')}</button></div>${tags(t.manual,t.id)}${RecognitionUI.candidates(t,esc,expanded.has(t.id))}${!t.suggestions.length?`<p class="frame-empty">${t.manual.length?'已标注 · ':''}暂无懂鸟候选</p>`:''}${target===t.id?`<button class="secondary crop-button" data-action="crop">${icon('cloud',13)}仅补识别这个框</button>`:''}</div>`).join('')||'<p class="frame-empty">暂无鸟框</p>'}</div>${g.location?`<p class="location-note">${esc(g.location)}</p>`:''}`;
   $('speciesInput').value=previous;if(wasFocused)$('speciesInput').focus();
   $('annotationBody').querySelectorAll('button').forEach(el=>el.disabled=state.job.busy&&el.dataset.action!=='clear-target'&&!el.dataset.help);
 }
@@ -391,12 +481,15 @@ async function confirmUpload(){
 const viewer=new PhotoViewer($('photoCanvas'),{
   full:guarded(()=>upgradePreview()),
   select:id=>{target=id;if(id)selected=new Set([current]);renderBirds(true);},
-  save:guarded(async(box,id)=>{if(!current)return;const photo=current;const alias=await command('box',{id:photo,box,target:id});if(current===photo){target=alias;renderBirds(true);}}),
+  save:guarded(async(box,id)=>{if(!current)return;const photo=current;const alias=await command('box',{id:photo,box,target:id});if(current===photo){target=alias;selected=new Set([current]);renderBirds(true);}}),
   remove:guarded(async id=>{await command('remove',{id:current,target:id});target=null;renderBirds(true);}),
 });
 const trackMap=new TrackDetailMap({rpc});
 const atlas=new PhotoAtlas({rpc,command,image:fetchImage,notify:showToast,
-  birds:async id=>{await go('birds');await selectPhoto(id);},gps:()=>go('gps')});
+  birds:async id=>{
+    if(!filtered().some(g=>g.id===id)){$('birdSearch').value='';$('birdFilter').value='all';}
+    await go('birds');await selectPhoto(id);
+  },gps:()=>go('gps')});
 async function adjacentPhoto(direction) {
   const ids=filtered().map(g=>g.id), index=ids.indexOf(current), next=index+direction;
   if(next>=0&&next<ids.length)await selectPhoto(ids[next]);
@@ -417,14 +510,21 @@ resizeGrip.addEventListener('pointerup',guarded(async e=>{if(!windowDrag)return;
 resizeGrip.addEventListener('pointercancel',()=>windowDrag=null);
 resizeGrip.addEventListener('keydown',guarded(async e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();await rpc('resize',{width:window.innerWidth+(e.key==='ArrowLeft'?-20:e.key==='ArrowRight'?20:0),height:window.innerHeight+(e.key==='ArrowUp'?-20:e.key==='ArrowDown'?20:0)});}));
 function reviewWrite(){
-  const scope=state.config.write_scope;
-  const planned=state.rows.filter(row=>row.latitude!==null);
+  const {rows,planned,filtered}=gpsSelection();
+  if(!planned.length)throw new Error('没有可写入的匹配文件，请核对筛选条件和预览结果。');
+  const c=state.config;
+  const payload={write_scope:c.write_scope,preview_id:state.preview_id,indices:planned.map(r=>r.index)};
   const jpeg=planned.filter(row=>/\.jpe?g$/i.test(row.name)).length;
   const raw=planned.length-jpeg;
-  const caution=raw?'将修改 RAW 原片。请先备份，并先用少量副本在常用修图软件中验证。':'只修改 JPEG 原片，RAW 保持不变。建议先备份。';
+  const cautions=raw?'将修改 RAW 原片。请先备份，并用少量副本在常用修图软件中验证。':'只修改 JPEG 原片，RAW 保持不变。请先备份。';
+  const zone=Object.keys(state.cities).find(key=>state.cities[key]===c.timezone)||c.timezone;
+  const mode=c.mixed_travel?'步行＋乘车':(Object.keys(state.speeds).find(key=>state.speeds[key]===c.speed)||c.speed+' m/s');
+  const excluded=state.rows.length-rows.length;
+  const scope=filtered?`仅处理筛选结果中的匹配文件，排除隐藏的 ${excluded} 个文件。`:'处理当前库及子文件夹中所有匹配文件。';
+  const sample=planned.length===1?'\n'+planned[0].name:'';
   askReview(`写入 ${jpeg} 张 JPEG、${raw} 张 RAW？`,
-    caution+'\n将处理预览中所有匹配的文件，包括筛选隐藏项。已有定位会跳过。撤销定位无法替代原片备份。',
-    ()=>command('write',{write_scope:scope}));
+    `${basename(state.folder)} · ${scope}${sample}\n${zone} · ${mode}\n${gpsThresholds(c)}\n${cautions}已有定位会跳过。撤销定位无法替代原片备份。`,
+    ()=>command('write',payload));
 }
 async function detectLocally(){
   if(await rpc('model_available'))return command('detect');
@@ -450,7 +550,13 @@ const actions={
  'previous':()=>adjacentPhoto(-1),'next':()=>adjacentPhoto(1),
  'focus':()=>{const active=document.querySelector('.bird-layout').classList.toggle('focused');focusButton.classList.toggle('active',active);focusButton.title=active?'恢复侧栏':'专注看图';focusButton.setAttribute('aria-label',focusButton.title);focusButton.setAttribute('aria-pressed',String(active));focusButton.innerHTML=icon(active?'collapse':'expand');},
  'undo':()=>command('undo'),'clear-target':()=>{target=null;renderBirds(true);},
- 'annotate':async()=>{if(!current)throw new Error('请先选择照片');const names=$('speciesInput').value.split(/[,，;；、\n]/).map(n=>n.trim()).filter(Boolean);await command('annotate',{ids:target?[current]:selected.size?[...selected]:[current],names,target});$('speciesInput').value='';showToast('已保存人工标注');},
+ 'annotate':async()=>{
+   const ids=birdEditIds(),photo=current,value=$('speciesInput').value;
+   const names=value.split(/[,，;；、\n]/).map(n=>n.trim()).filter(Boolean);
+   await command('annotate',{ids,names,target});
+   if(photo===current&&$('speciesInput')?.value===value)$('speciesInput').value='';
+   showToast(`已保存 ${ids.length} 组照片的人工标注`);
+ },
  'prepare':()=>beginPrepare(),'crop':()=>beginPrepare({id:current,target}),
  'review-cost':reviewCost,'recognize':confirmUpload,
  'save-key':async()=>{const value=$('apiKey').value.trim();if(!value)throw new Error('请输入 API key');await command('key',{value});$('apiKey').value='';syncSettingsControls();showToast(state.key_saved?'密钥已保存，下次启动自动载入':'密钥已就绪');},
@@ -481,13 +587,13 @@ async function actionsForFrameRemove(id){await command('remove',{id:current,targ
 document.addEventListener('change',guarded(async e=>{
   if(e.target.dataset.check){const el=e.target;try{await command('checked',{ids:[el.dataset.check],value:el.checked});}catch(error){el.checked=!el.checked;throw error;}return;}
   if(['city','speed','offset','delta','stationary','writeScope'].includes(e.target.id))return configure();
-  if(e.target.id==='birdFilter')renderBirds(true);
+  if(e.target.id==='birdFilter')renderBirds(true,true);
 }));
-$('birdSearch').addEventListener('input',()=>renderBirds(true));$('gpsSearch').addEventListener('input',renderGps);
+$('birdSearch').addEventListener('input',()=>renderBirds(true,true));$('gpsSearch').addEventListener('input',renderGps);
 document.addEventListener('keydown',guarded(async e=>{
   if(e.target.id==='photoCanvas'&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();return adjacentPhoto(e.key==='ArrowLeft'?-1:1);}
   if(e.target.id==='apiKey'&&e.key==='Enter'){e.preventDefault();return actions['save-key']();}
-  if(e.target.id==='speciesInput'&&e.key==='Enter'){e.preventDefault();return actions.annotate();}
+  if(e.target.id==='speciesInput'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();return actions.annotate();}
   if(e.target.matches('[data-group]')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();return selectPhoto(e.target.dataset.group,e);}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.matches('input,textarea')&&page==='birds'){e.preventDefault();return actions.undo();}
 }));

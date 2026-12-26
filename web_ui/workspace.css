@@ -14,7 +14,9 @@ body{font-family:var(--font);font-weight:400}
 #appearance{width:auto;max-width:132px;font-size:13px;min-height:31px;padding:4px 30px 4px 10px;background-color:var(--field);box-shadow:none}
 .home-page{padding:clamp(20px,3vh,38px) clamp(26px,3.4vw,70px)}
 .home-page> *{max-width:1420px;margin-inline:auto}
-.home-heading{margin-bottom:18px}
+.home-heading{margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.home-heading .text-button{font-size:13px;gap:7px}
+.home-heading .text-button svg{width:16px;height:16px}
 .home-heading h1{font-size:25px;letter-spacing:.4px;color:var(--text)}
 [data-theme=paper] :is(.home-heading h1,.folder-copy h2,.task-card h3,.brand-name strong,.heading-title h1){font-family:"STZhongsong","SimSun",serif;font-weight:700}
 .folder-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;position:relative;isolation:isolate;overflow:hidden;gap:20px;min-height:clamp(168px,23vh,252px);padding:26px 32px;background:var(--banner);border:0;border-radius:var(--radius);box-shadow:var(--shadow)}
@@ -241,6 +243,9 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outlin
 .map-edit-options,.map-edit-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .map-edit-options label{display:flex;align-items:center;gap:6px}.map-edit-options label:has(:disabled){color:var(--muted)}
 #mapCropSize{font-weight:600;font-variant-numeric:tabular-nums}.map-edit-options .text-button{margin-right:auto}
+#mapLocationNotice{color:var(--warning);font-size:12px;font-weight:600}
+#mapHideLocation{margin-left:auto}
+#routePrint .route-share-note{margin-right:auto;color:var(--muted);font-size:12px}
 .map-edit-actions{margin-top:5px}.map-edit-actions small{flex:1;min-width:80px;overflow-wrap:anywhere}
 .map-proof{width:min(900px,88vw)}.map-proof img{display:block;margin:auto;max-width:100%;max-height:65vh;object-fit:contain}
 .map-pager[hidden],.map-group-strip[hidden]{display:none}
@@ -254,6 +259,14 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outlin
 .sidebar nav::before{content:"";position:absolute;inset:0 0 auto;height:var(--row-height);border-radius:10px;background:var(--active);z-index:-1;pointer-events:none;transform:translateY(calc(var(--selected-row,0) * (100% + var(--row-gap))))}
 .sidebar nav .nav-item{height:var(--row-height);margin:0}
 .sidebar nav .nav-item.active{background:transparent;box-shadow:none}
+@media(max-width:1279px){
+  .sidebar nav{--row-height:58px;--row-gap:4px}
+  .sidebar nav .nav-item,.sidebar-bottom .quiet{width:100%;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:12px;line-height:1.25;padding:0}
+  .sidebar-bottom .quiet{height:54px;border-radius:10px}
+  .sidebar .nav-item>span:nth-child(2),.sidebar-bottom .quiet>span:last-child{display:block}
+  .sidebar .nav-item>span:first-child,.sidebar-bottom .quiet>span:first-child{display:flex}
+  .sidebar nav .nav-item.active{font-weight:600}
+}
 
 /* Feedback is confined to small surfaces. Leave the native caption, photos,
    map tiles, and glass backdrops stationary. */
@@ -309,7 +322,7 @@ button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid
 
 .compact-options>summary{cursor:pointer;color:var(--text,#30493d);font-size:13px;font-weight:550;padding:6px 0}
 .compact-options>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.upload-controls{display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:16px}.upload-controls>.primary{grid-column:1/-1}.upload-controls .selection-tools{margin:0}.upload-controls .compact-options{font-size:12px}.upload-controls .compact-options[open]{padding-bottom:4px}
+.upload-controls{display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:10px}.upload-controls>.primary{grid-column:1/-1}.upload-controls .selection-tools{margin:0}.upload-controls .compact-options{font-size:12px}.upload-controls .compact-options[open]{padding-bottom:4px}
 .tool-section.compact-options[open]>summary{margin-bottom:8px}
 #routeAdjust{flex:1;min-width:min(180px,100%)}.route-adjust-fields{display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap;padding:8px 0 3px}
 

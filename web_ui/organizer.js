@@ -14,7 +14,7 @@ $('mapFilterReset').onclick=()=>{
   atlas.updateSpecies();
   $('mapCategory').dispatchEvent(new Event('change'));
 };
-for(const id of ['filterFavorite','filterRating','filterReview'])$(id).onchange=()=>{atlas.filterCache=null;atlas.draw(true);};
+for(const id of ['filterFavorite','filterRating','filterReview'])$(id).onchange=()=>{atlas.filterCache=null;atlas.focusIds=null;atlas.draw(true);};
 const baseFiltered=atlas.filtered.bind(atlas);
 atlas.filtered=()=>libraryMap.enabled?baseFiltered():baseFiltered().filter(matchesOrganization);
 
@@ -85,16 +85,16 @@ const baseCommand=command;
 command=async(action,payload={})=>{
   const before=current,queue=filtered().map(g=>g.id),review=$('birdFilter').value.startsWith('review');
   const result=await baseCommand(action,payload);
-  if(page==='birds'&&review&&$('reviewAutoNext').checked&&['annotate','review_ack','presence'].includes(action)&&current===before&&!filtered().some(g=>g.id===before))await nextReview(before,queue);
+  if(page==='birds'&&review&&$('reviewAutoNext').checked&&['annotate','review_ack','presence'].includes(action)&&before&&!current&&!filtered().some(g=>g.id===before))await nextReview(before,queue);
   return result;
 };
 document.addEventListener('click',guarded(async e=>{
   const organize=e.target.closest('[data-organize-id]'),fav=e.target.closest('[data-favorite]');
-  if(organize&&fav){const id=organize.dataset.organizeId;await command('organize',{ids:page==='birds'&&selected.size>1?[...selected]:[id],favorite:fav.dataset.favorite==='true'});}
+  if(organize&&fav){const id=organize.dataset.organizeId;await command('organize',{ids:page==='birds'?birdEditIds(id):[id],favorite:fav.dataset.favorite==='true'});}
   if(e.target.closest('[data-keep-manual]'))await command('review_ack',{id:current});
   if(e.target.closest('[data-no-bird]'))await command('presence',{ids:[current],value:'nonbird'});
 }));
-document.addEventListener('change',guarded(async e=>{if(e.target.matches('[data-rating]')){const id=e.target.closest('[data-organize-id]').dataset.organizeId;await command('organize',{ids:page==='birds'&&selected.size>1?[...selected]:[id],rating:Number(e.target.value)});}}));
+document.addEventListener('change',guarded(async e=>{if(e.target.matches('[data-rating]')){const id=e.target.closest('[data-organize-id]').dataset.organizeId;await command('organize',{ids:page==='birds'?birdEditIds(id):[id],rating:Number(e.target.value)});}}));
 const detailWithHistory=atlas.drawDetail.bind(atlas);
 atlas.drawDetail=()=>{
   detailWithHistory();const g=atlas.state?.groups.find(g=>g.id===atlas.current);if(!g)return;

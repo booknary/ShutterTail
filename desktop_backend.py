@@ -6,7 +6,7 @@ import sqlite3
 from collections import OrderedDict
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 from threading import Event, RLock, Thread
@@ -36,6 +36,11 @@ from windows_credentials import CredentialError
 from photo_workflow import Settings, create_preview, parse_timezone, process_preview
 
 
+def _gps_defaults():
+    return dict(gpx=[], output="", timezone="Asia/Shanghai", offset=0, speed=5, delta=60,
+                stationary_m=20, mixed_travel=False, write_scope="jpeg")
+
+
 class DesktopBackend(LibraryWorkflows):
     def __init__(self, credentials=None, library_path=None, session_log=None):
         self.lock = RLock()
@@ -57,13 +62,13 @@ class DesktopBackend(LibraryWorkflows):
         self.groups = []
         self.store = None
         self.preview = None
+        self._preview_id = None
         self.rows = []
         self.rows_history = False
         self.tracks = []
         self.map_tracks = []
         self._tiles = TileCache()
-        self.config = dict(gpx=[], output="", timezone="Asia/Shanghai", offset=0, speed=5, delta=60,
-                           stationary_m=20, mixed_travel=False, write_scope="jpeg")
+        self.config = _gps_defaults()
         self.job = dict(busy=False, kind="", message="准备就绪", error="", result=None)
         self.logs = []
         self._key = ""
@@ -181,18 +186,25 @@ class DesktopBackend(LibraryWorkflows):
             if since == self.revision:
                 return dict(revision=self.revision, unchanged=True)
             groups = [public_group(g) for g in (self.store.active() if self.store else self.groups)]
+            # A JPEG and its RAW may share a group. Preserve the first usable preview in file order.
+            first_match = {}
+            if not self.rows_history:
+                for row in self.rows:
+                    if row["latitude"] is not None:
+                        first_match.setdefault(row["group"], row)
             for group in groups:
                 group["map_category"] = bird_category(group)
                 group["gps_provenance"] = matching_provenance(group)
                 for key in ("signatures", "excluded_boxes", "local_detection_cache"):
                     group.pop(key, None)
                 if not self.rows_history and not group.get("location"):
-                    match = next((r for r in self.rows if r["group"] == group["id"] and r["latitude"] is not None), None)
+                    match = first_match.get(group["id"])
                     if match:
                         group["location"] = f"轨迹预览：{match['latitude']:.6f}, {match['longitude']:.6f}"
             result = dict(revision=self.revision, folder=self.folder, config=deepcopy(self.config),
                         groups=groups, birds_ready=self.store is not None, rows=deepcopy(self.rows), rows_history=self.rows_history,
                         records_file=str(self.store.path) if self.store else "", can_write=self.preview is not None,
+                        preview_id=self._preview_id if self.preview is not None else None,
                         tracks=deepcopy(self.tracks), job=deepcopy(self.job), logs=self.logs[:],
                         map_tracks=deepcopy(self.map_tracks), track_view=deepcopy(self.track_view),
                         recent_folders=self.recent_folders[:], log_file=str(self.session_log.path) if self.session_log else "",
@@ -242,7 +254,9 @@ class DesktopBackend(LibraryWorkflows):
                         raise ValueError("新位置的原照片记录已缺失，未进行关联")
                     if store:
                         store.import_groups(groups, required_ids=required_ids)
-                    rows = store.match_history(parse_timezone(self.config["timezone"])) if store else []
+                    # A refresh of the same folder can keep calibration. Never inherit a different camera's clock.
+                    config = self.config.copy() if self.folder == str(folder) else _gps_defaults()
+                    rows = store.match_history(parse_timezone(config["timezone"])) if store else []
                     with self.lock:
                         saved, view = self.libraries.preferences(folder)
                         paths = list(dict.fromkeys([*saved, *additional_tracks]))
@@ -252,7 +266,7 @@ class DesktopBackend(LibraryWorkflows):
                             self.store.close()
                         self.folder, self.groups, self.store = str(folder), groups, store
                         self._open_history()
-                        self.config.update(gpx=paths, output=str(folder), write_scope="jpeg")
+                        self.config = dict(config, gpx=paths, output=str(folder), write_scope="jpeg")
                         self.track_view = view
                         if relink_from:
                             self.libraries.relink(relink_from, str(folder))
@@ -587,12 +601,13 @@ class DesktopBackend(LibraryWorkflows):
                     self.store.save_match_rows(rows)
                     self.rows_history = False
                     self.preview, self.rows, self.tracks = preview, rows, tracks
+                    self._preview_id = uuid4().hex
                     self.map_tracks = track_geometry(preview.track, zone)
                 return dict(files=len(rows), matched=sum(e.position is not None for e in preview.entries))
 
             self._start("轨迹匹配", work)
 
-    def write_gps(self, confirmed_scope="jpeg"):
+    def write_gps(self, confirmed_scope="jpeg", *, selection=None):
         with self.lock:
             self._idle()
             if self.preview is None:
@@ -600,13 +615,29 @@ class DesktopBackend(LibraryWorkflows):
             preview = self.preview
             if confirmed_scope != preview.settings.write_scope or confirmed_scope != self.config["write_scope"]:
                 raise ValueError("写入范围尚未确认，请重新预览")
+            # The UI can only narrow a specific preview. Never accept paths or group IDs as write targets.
+            indices = range(len(preview.entries))
+            if selection is not None:
+                if not self._preview_id or selection.get("preview_id") != self._preview_id:
+                    raise ValueError("预览结果已更新，请重新核对写入清单")
+                selected = selection.get("indices")
+                if not isinstance(selected, list) or not selected:
+                    raise ValueError("当前筛选没有可写入的匹配文件")
+                if (len(selected) > len(preview.entries)
+                        or any(type(i) is not int or not 0 <= i < len(preview.entries)
+                               or preview.entries[i].position is None for i in selected)
+                        or len(set(selected)) != len(selected)):
+                    raise ValueError("写入清单与预览不一致，请重新预览")
+                if len(selected) != sum(e.position is not None for e in preview.entries):
+                    indices = sorted(selected)
+                    preview = replace(preview, entries=tuple(preview.entries[i] for i in indices))
             self.open_birds()
             self.gps_history.begin()
             self.history.backup("定位写入前")
 
             def progress(index, total, entry, status):
                 with self.lock:
-                    row = self.rows[index - 1]
+                    row = self.rows[indices[index - 1]]
                     row["status"] = status
                     if status == "完成":
                         if entry.position.stationary_distance_m is not None:
@@ -614,6 +645,8 @@ class DesktopBackend(LibraryWorkflows):
                         self.gps_history.complete(entry.source)
                         self.store.record_gps_match(entry, row)
                     else:
+                        if status.startswith("失败"):
+                            row["review"] = [status, *row.get("review", [])]
                         self.store.save_match_rows([row])
                 self._message(f"{index}/{total} · {entry.relative} · {status}")
 

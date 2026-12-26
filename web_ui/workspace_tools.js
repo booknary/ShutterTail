@@ -16,12 +16,18 @@ $('workspaceToolsButton').onclick=guarded(async()=>{
   await loadRecordTools();$('workspaceTools').showModal();
 });
 $('backupRecords').onclick=guarded(async()=>{await rpc('record_tools',{operation:'backup'});await loadRecordTools();showToast('记录快照已保存');});
-$('restoreRecords').onclick=()=>askReview('恢复人工标注','恢复所选快照中仍可关联照片的人工鸟种及分类；保留当前 API 任务、勾选和框位置。恢复前会自动备份。',async()=>{
-  await command('record_tools',{operation:'restore',name:$('recordSnapshots').value});await loadRecordTools();showToast('人工标注已恢复，可撤销');
-});
-$('undoGpsBatch').onclick=()=>askReview('撤销这批定位','仅移除这批由羽迹新增的 GPS。先核对全部文件；任一文件后来被修改时，停止整批操作。',async()=>{
-  await command('undo_gps',{batch:$('gpsUndoBatch').value});$('workspaceTools').close();
-});
+$('restoreRecords').onclick=()=>{
+  const snapshot=$('recordSnapshots').selectedOptions[0];
+  askReview('恢复人工标注',`从快照「${snapshot.text}」恢复仍能关联的鸟名和分类。保留当前识别任务、勾选和鸟框位置。恢复前会自动备份，不改原片。`,async()=>{
+    await command('record_tools',{operation:'restore',name:snapshot.value});await loadRecordTools();showToast('人工标注已恢复，可撤销');
+  });
+};
+$('undoGpsBatch').onclick=()=>{
+  const batch=$('gpsUndoBatch').selectedOptions[0];
+  askReview('撤销这批定位',`即将修改原片（${batch.text}）。仅移除这批由羽迹写入的 GPS，保留鸟名。发现文件已被修改时停止整批操作。`,async()=>{
+    await command('undo_gps',{batch:batch.value});$('workspaceTools').close();
+  });
+};
 $('clearPreviewCache').onclick=guarded(async()=>{
   clearTimeout(prefetchTimer);$('clearPreviewCache').disabled=true;$('cacheUsage').textContent='正在释放预览…';
   try{await images.suspend();await command('cache_tools',{clear:true});await loadRecordTools();showToast('预览缓存已清理；标注、识别结果及照片保留');}
@@ -151,8 +157,10 @@ let gpsContext=null;
 const originalGpsDetail=drawGpsDetail;
 drawGpsDetail=row=>{
   if(gpsContext){gpsContext.remove();gpsContext=null;}
+  if(!row){$('gpsDetail').replaceChildren();return;}
   originalGpsDetail(row);
-  if(row.review?.length){const note=document.createElement('p');note.className='gps-review-note';note.textContent=row.review.join(' · ');$('gpsDetail').append(note);}
+  const notes=(row.review||[]).filter(text=>text!==row.status);
+  if(notes.length){const note=document.createElement('p');note.className='gps-review-note';note.textContent=notes.join(' · ');$('gpsDetail').append(note);}
   if(row.latitude===null)return;
   const container=document.createElement('div');container.id='gpsContext';container.setAttribute('aria-label','照片位置与附近轨迹');$('gpsDetail').append(container);
   gpsContext=L.map(container,{zoomControl:false,attributionControl:false}).setView([row.latitude,row.longitude],16);prepareRouteMap(gpsContext);

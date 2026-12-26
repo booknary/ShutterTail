@@ -50,6 +50,7 @@ class NamePicker {
         if(wasOpen)this.close();else{input.focus();this.open(input,true);}}
     });
     document.addEventListener('keydown',e=>{
+      if(e.isComposing||e.keyCode===229)return;
       if(!this.owner&&this.providers[e.target.id]&&['ArrowDown','ArrowUp'].includes(e.key))this.open(e.target);
       if(!this.owner||e.target!==this.owner)return;
       if(e.key==='Escape'){this.close();e.preventDefault();e.stopImmediatePropagation();}
@@ -75,7 +76,9 @@ class NamePicker {
     input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');
     input.setAttribute('aria-controls',this.popup.id);input.setAttribute('aria-expanded','true');
     input.removeAttribute('aria-activedescendant');
-    this.items=NameChoices.filter(this.providers[input.id](),all?'':input.value,input.id==='speciesInput').slice(0,100);
+    const annotating=input.id==='speciesInput';
+    this.items=NameChoices.filter(this.providers[input.id](),all?'':input.value,annotating).slice(0,100);
+    if(annotating&&!all&&!this.items.length){this.close();return;}
     this.popup.replaceChildren();
     if(!this.items.length){const empty=document.createElement('div');empty.className='name-choices-empty';empty.textContent='暂无匹配鸟名，可直接输入';this.popup.append(empty);}
     this.items.forEach((item,i)=>{
@@ -85,11 +88,14 @@ class NamePicker {
     });
     (input.closest('dialog')||document.body).append(this.popup);
     const r=input.parentElement.getBoundingClientRect();
+    // Keep the button immediately below the manual name field accessible.
+    const above=annotating&&r.top>=80;
+    const available=above?r.top-18:Math.max(innerHeight-r.bottom-18,r.top-18,100);
     this.popup.style.width=Math.min(Math.max(r.width,245),innerWidth-24)+'px';
-    this.popup.style.maxHeight=Math.max(100,Math.min(260,Math.max(innerHeight-r.bottom-18,r.top-18)))+'px';
+    this.popup.style.maxHeight=Math.min(260,available)+'px';
     this.popup.hidden=false;
     this.popup.style.left=Math.max(12,Math.min(r.left,innerWidth-this.popup.offsetWidth-12))+'px';
-    this.popup.style.top=Math.max(12,r.bottom+this.popup.offsetHeight+8>innerHeight?r.top-this.popup.offsetHeight-6:r.bottom+6)+'px';
+    this.popup.style.top=Math.max(12,above||r.bottom+this.popup.offsetHeight+8>innerHeight?r.top-this.popup.offsetHeight-6:r.bottom+6)+'px';
   }
   highlight(){
     [...this.popup.children].forEach((row,i)=>row.setAttribute('aria-selected',String(i===this.active)));

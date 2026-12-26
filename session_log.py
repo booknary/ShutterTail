@@ -6,7 +6,7 @@ import os
 import re
 
 
-VERSION = "2026.12.12.2"
+VERSION = "2026.12.26.1"
 
 
 class SessionLog:

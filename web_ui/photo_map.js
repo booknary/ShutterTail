@@ -33,10 +33,9 @@ class PhotoAtlas {
     $('mapSelectVisible').onclick=()=>{this.listed.forEach(g=>this.selection.add(g.id));this.drawFilmstrip();};
     $('mapClearSelection').onclick=()=>{this.selection.clear();this.drawFilmstrip();};
     $('mapBatchPresence').onchange=guarded(async()=>{
-      const value=$('mapBatchPresence').value;$('mapBatchPresence').value='';
-      if(!value)return;if(!this.selection.size)throw new Error('请先选择胶片条中的照片；这里的选择不会用于 API 上传');
-      await api.command('presence',{ids:[...this.selection],value});
-      this.selection.clear();this.draw();api.notify('已保存所选照片的分类');
+      const choice=$('mapBatchPresence'),value=choice.value,label=choice.selectedOptions[0]?.text;
+      choice.value='';
+      if(value)await this.classifySelection(value,label);
     });
     $('mapFilmstrip').addEventListener('click',guarded(async e=>{
       const checkbox=e.target.closest('[data-map-check]');
@@ -221,7 +220,6 @@ class PhotoAtlas {
     const changedFolder=this.state?.folder!==state.folder;this.state=state;
     if(!this.map||!this.visible())return;
     if(changedFolder){this.current=null;this.selection.clear();this.focusIds=null;this.missing=false;this.hiddenTracks.clear();$('mapCategory').value='all';$('mapDate').value='';$('mapSearch').value='';$('mapSearchAi').checked=false;}
-    for(const id of [...this.selection])if(!state.groups.some(g=>g.id===id))this.selection.delete(id);
     if(this.current&&!state.groups.some(g=>g.id===this.current))this.current=null;
     const dates=[...new Set(state.groups.map(g=>g.map_info?.date).filter(Boolean))].sort();
     const dateKey=dates.join('|')+'|'+state.groups.some(g=>!g.map_info?.date);
@@ -338,13 +336,44 @@ class PhotoAtlas {
     for(const type of ['pointerup','pointercancel'])window.addEventListener(type,cancel,options);
     window.addEventListener('blur',cancel,{signal:events.signal});
   }
+  reconcileSelection(groups) {
+    if(!this.selection.size)return;
+    // A changed filter drops excluded groups. Panning only changes the filmstrip.
+    const allowed=new Set(groups.map(g=>g.id)),before=this.selection.size;
+    for(const id of this.selection)if(!allowed.has(id))this.selection.delete(id);
+    if(before!==this.selection.size)this.api.notify(`已移除 ${before-this.selection.size} 组不符合筛选的选择，仍选中 ${this.selection.size} 组`);
+  }
+  outsideStrip() {
+    return this.selection.size-(this.listed||[]).filter(g=>this.selection.has(g.id)).length;
+  }
+  async classifySelection(value,label) {
+    this.reconcileSelection(this.filtered());
+    const ids=[...this.selection],folder=this.state.folder;
+    if(!ids.length)throw new Error('请先选择胶片条中的照片。这里的选择不会用于上传识别。');
+    const save=async()=>{
+      this.reconcileSelection(this.filtered());
+      if(folder!==this.state.folder||ids.length!==this.selection.size||!ids.every(id=>this.selection.has(id)))
+        throw new Error('所选照片已变化，请重新核对');
+      await this.api.command('presence',{ids,value});
+      if(folder===this.state.folder){
+        for(const id of ids)this.selection.delete(id);
+        this.draw();
+      }
+      this.api.notify(`已保存 ${ids.length} 组照片的分类`);
+    };
+    const outside=this.outsideStrip();
+    if(outside)return askReview(`${label} · ${ids.length} 组照片`,`其中 ${outside} 组不在当前胶片条。继续将修改全部 ${ids.length} 组。只想处理本栏时，请取消并清空选择后重新勾选。`,save);
+    await save();
+  }
   drawFilmstrip() {
     const groups=this.filtered();
+    this.reconcileSelection(groups);
     let list=this.missing?groups.filter(g=>!g.map_info?.mappable):groups.filter(g=>g.map_info?.mappable && this.map.getBounds().contains(this.wrapped(g.map_info.gps)));
     if(!this.missing&&this.focusIds)list=groups.filter(g=>this.focusIds.has(g.id));
     this.listed=list;
     this.updatePager($('mapDetail'),list.map(g=>g.id),this.current);
-    $('mapListCaption').textContent=`${this.missing?'未上图':this.focusIds?'此处照片':'地图内照片'} ${list.length} 组 · 已选 ${this.selection.size}`;
+    const outside=this.outsideStrip();
+    $('mapListCaption').textContent=`${this.missing?'未上图':this.focusIds?'此处照片':'地图内照片'} ${list.length} 组 · 已选 ${this.selection.size}`+(outside?`（栏外 ${outside}）`:'');
     const signature=list.map(g=>g.id+':'+this.selection.has(g.id)).join('|');
     if($('mapFilmstrip').dataset.signature===signature){
       $('mapFilmstrip').querySelectorAll('[data-map-photo]').forEach(b=>b.parentElement.classList.toggle('active',b.dataset.mapPhoto===this.current));
