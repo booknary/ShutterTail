@@ -6,7 +6,7 @@ Windows x64 · 2026.12.26.1
 
 **视频教程 · 10 分 56 秒 · 中文解说与字幕**
 
-https://github.com/user-attachments/assets/6b4d8463-204c-440d-a208-3ed5537ceedc
+https://github.com/user-attachments/assets/3183ea8b-c2df-46ac-98d8-345e967d3388
 
 [下载 1080p 视频](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4) · [中文字幕](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.srt) · [下载练习包](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip)
 

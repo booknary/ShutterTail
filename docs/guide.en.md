@@ -6,7 +6,7 @@ Windows x64 · 2026.12.26.1
 
 **Video tutorial · 10 min 56 sec · Mandarin audio and Chinese captions**
 
-https://github.com/user-attachments/assets/6b4d8463-204c-440d-a208-3ed5537ceedc
+https://github.com/user-attachments/assets/3183ea8b-c2df-46ac-98d8-345e967d3388
 
 [Download the 1080p video](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4) · [Chinese subtitles](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.srt) · [Practice pack](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip)
 

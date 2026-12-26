@@ -8,7 +8,7 @@
 
 10 min 56 sec · Mandarin audio and Chinese captions. Follow along with three Great Egret photos to geotag, label and export your own shots.
 
-https://github.com/user-attachments/assets/6b4d8463-204c-440d-a208-3ed5537ceedc
+https://github.com/user-attachments/assets/3183ea8b-c2df-46ac-98d8-345e967d3388
 
 **[Download the 1080p video](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/ShutterTail-Tutorial-zh.mp4)** · [Practice photos and GPX (ZIP)](https://github.com/booknary/ShutterTail/releases/download/v2026.12.26.1/Lake-Birds.zip) · [English guide](docs/guide.en.md) · [中文图解](docs/guide.zh.md)
 
